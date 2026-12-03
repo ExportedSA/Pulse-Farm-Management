@@ -399,52 +399,8 @@ router.delete("/photos/:id", async (req: Request, res: Response) => {
   }
 });
 
-// ===== OFFLINE SYNC =====
-
-// POST /api/mobile/sync - Sync offline data
-router.post("/sync", async (req: Request, res: Response) => {
-  try {
-    const { actions } = req.body as { actions: any[] };
-    
-    if (!actions || !Array.isArray(actions)) {
-      return res.status(400).json({ error: "Actions array required" });
-    }
-
-    const results = [];
-    
-    for (const action of actions) {
-      try {
-        // Process each offline action
-        const response = await fetch(`${req.protocol}://${req.get('host')}${action.url}`, {
-          method: action.method,
-          headers: action.headers,
-          body: action.body,
-        });
-        
-        results.push({
-          id: action.id,
-          success: response.ok,
-          status: response.status,
-        });
-      } catch (err) {
-        results.push({
-          id: action.id,
-          success: false,
-          error: (err as Error).message,
-        });
-      }
-    }
-
-    res.json({
-      processed: actions.length,
-      successful: results.filter(r => r.success).length,
-      failed: results.filter(r => !r.success).length,
-      results,
-    });
-  } catch (error) {
-    console.error("Error syncing offline data:", error);
-    res.status(500).json({ error: "Failed to sync offline data" });
-  }
-});
+// Saves made without signal go through the app's one offline queue (client/src/lib/outbox.ts), each
+// to its own route with a request id. The old POST /sync, which re-sent any address it was given
+// with the caller's headers, is gone.
 
 export default router;

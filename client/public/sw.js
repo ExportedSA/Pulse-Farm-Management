@@ -2,7 +2,6 @@ const CACHE_NAME = 'pulse-farm-v2.0.0';
 // v2.1.0: drops the page shell older workers kept serving after a deploy
 const STATIC_CACHE = 'pulse-static-v2.1.0';
 const DATA_CACHE = 'pulse-data-v2.0.0';
-const OFFLINE_QUEUE = 'pulse-offline-queue';
 
 // Files to cache for offline functionality
 const STATIC_FILES = [
@@ -252,50 +251,6 @@ async function cacheDataForOffline(key, data) {
   } catch (error) {
     console.error('Error caching offline data:', error);
   }
-}
-
-// Background sync for offline actions
-self.addEventListener('sync', (event) => {
-  if (event.tag === 'background-sync') {
-    event.waitUntil(doBackgroundSync());
-  }
-});
-
-// Perform background sync when online
-async function doBackgroundSync() {
-  try {
-    // Get pending actions from IndexedDB
-    const pendingActions = await getPendingActions();
-    
-    for (const action of pendingActions) {
-      try {
-        await fetch(action.url, {
-          method: action.method,
-          headers: action.headers,
-          body: action.body
-        });
-        
-        // Remove successful action from pending
-        await removePendingAction(action.id);
-      } catch (error) {
-        console.error('Failed to sync action:', action, error);
-      }
-    }
-  } catch (error) {
-    console.error('Background sync failed:', error);
-  }
-}
-
-// Get pending actions from IndexedDB
-async function getPendingActions() {
-  // This would retrieve pending actions from IndexedDB
-  return [];
-}
-
-// Remove pending action from IndexedDB
-async function removePendingAction(id) {
-  // This would remove the action from IndexedDB
-  console.log('Removing pending action:', id);
 }
 
 // Phone notifications: show what the server pushed, even with Pulse closed

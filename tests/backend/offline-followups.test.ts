@@ -180,4 +180,10 @@ describe.skipIf(!live)('the offline queue: doses, photos, voice notes and the re
     expect((await one(sql`SELECT name FROM animals WHERE id = ${animalId}`)).name).not.toBe('TEST hijacked');
     expect((await request(app).post('/api/sync/pull').set(as()).send({})).status).toBe(404);
   });
+
+  it('no longer has /api/mobile/sync, which re-sent any address it was given', async () => {
+    const r = await request(app).post('/api/mobile/sync').set(as())
+      .send({ actions: [{ id: 'x', url: '/api/animals', method: 'GET', headers: {} }] });
+    expect(r.status).toBe(404);
+  });
 });

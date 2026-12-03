@@ -1,13 +1,6 @@
-// Offline storage utility using IndexedDB
-interface OfflineAction {
-  id: string;
-  url: string;
-  method: string;
-  headers: Record<string, string>;
-  body?: string;
-  timestamp: number;
-  retryCount: number;
-}
+// What's kept on this device to read without signal (IndexedDB). Saves made without signal go
+// through the app's one offline queue instead (lib/outbox.ts). The empty "pendingActions" store is
+// left in the schema so the database needn't change version.
 
 interface CacheEntry {
   key: string;
@@ -52,56 +45,6 @@ class OfflineStorage {
           db.createObjectStore('userPrefs', { keyPath: 'key' });
         }
       };
-    });
-  }
-
-  // Store pending actions for background sync
-  async addPendingAction(action: Omit<OfflineAction, 'id' | 'timestamp' | 'retryCount'>): Promise<string> {
-    if (!this.db) await this.init();
-
-    const id = `action_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-    const fullAction: OfflineAction = {
-      ...action,
-      id,
-      timestamp: Date.now(),
-      retryCount: 0,
-    };
-
-    return new Promise((resolve, reject) => {
-      const transaction = this.db!.transaction(['pendingActions'], 'readwrite');
-      const store = transaction.objectStore('pendingActions');
-      const request = store.add(fullAction);
-
-      request.onsuccess = () => resolve(id);
-      request.onerror = () => reject(request.error);
-    });
-  }
-
-  // Get all pending actions
-  async getPendingActions(): Promise<OfflineAction[]> {
-    if (!this.db) await this.init();
-
-    return new Promise((resolve, reject) => {
-      const transaction = this.db!.transaction(['pendingActions'], 'readonly');
-      const store = transaction.objectStore('pendingActions');
-      const request = store.getAll();
-
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-  }
-
-  // Remove a pending action
-  async removePendingAction(id: string): Promise<void> {
-    if (!this.db) await this.init();
-
-    return new Promise((resolve, reject) => {
-      const transaction = this.db!.transaction(['pendingActions'], 'readwrite');
-      const store = transaction.objectStore('pendingActions');
-      const request = store.delete(id);
-
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
     });
   }
 
@@ -296,23 +239,11 @@ export const networkStatus = {
   init() {
     window.addEventListener('online', () => {
       this.isOnline = true;
-      this.triggerSync();
     });
     
     window.addEventListener('offline', () => {
       this.isOnline = false;
     });
-  },
-  
-  async triggerSync() {
-    if ('serviceWorker' in navigator && 'sync' in window.ServiceWorkerRegistration.prototype) {
-      const registration = await navigator.serviceWorker.ready;
-      // Type assertion for sync API
-      const reg = registration as any;
-      if (reg.sync) {
-        await reg.sync.register('background-sync');
-      }
-    }
   },
   
   waitForConnection(timeout = 5000): Promise<boolean> {
