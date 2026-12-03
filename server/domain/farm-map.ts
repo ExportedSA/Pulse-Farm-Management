@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../db';
+import { assetType as assetTypeOf, ASSETS_LAYER } from '@shared/map-assets';
 
 // Farm map: paddock boundaries (versioned), display layers, drawn features, saved views and
 // an edit history. Shapes are stored as PostGIS geography, so areas and intersections are
@@ -34,6 +35,8 @@ export const DEFAULT_LAYERS: { key: string; name: string; color: string; fillOpa
   // interest are features on their own layer (first aid, assembly point, fuel store, ...)
   { key: 'hazards', name: 'Hazards', color: '#e03131', fillOpacity: 0.25 },
   { key: 'poi', name: 'Points of interest', color: '#1971c2', fillOpacity: 0.2 },
+  // Troughs, gates, bores, water lines, ... (features with an asset type, build guide M1)
+  { key: ASSETS_LAYER, name: 'Farm assets', color: '#339af0', fillOpacity: 0.2 },
 ];
 
 export const rowsOf = (r: any) => (r?.rows ?? r) as any[];
@@ -140,7 +143,7 @@ export async function mapState(farmId: string) {
     WHERE p.farm_id = ${farmId} AND p.deleted_at IS NULL
     ORDER BY p.paddock_number NULLS LAST, p.name`));
   const features = rowsOf(await db.execute(sql`
-    SELECT f.id, f.layer_id AS "layerId", f.kind, f.name, f.notes, f.properties, f.radius_m::float AS "radiusM",
+    SELECT f.id, f.layer_id AS "layerId", f.kind, f.asset_type AS "assetType", f.name, f.notes, f.properties, f.radius_m::float AS "radiusM",
            f.version, f.updated_at AS "updatedAt", ST_AsGeoJSON(f.geom, 7)::json AS geometry,
            CASE WHEN f.kind = 'polygon' THEN ST_Area(f.geom) / 10000
                 WHEN f.kind = 'circle' THEN pi() * f.radius_m * f.radius_m / 10000 END AS "areaHa",
@@ -158,7 +161,12 @@ export async function mapState(farmId: string) {
            next_inspection_date AS "reviewDue", radius_m::float AS "radiusM", ST_AsGeoJSON(geom, 7)::json AS geometry
     FROM farm_hazards WHERE farm_id = ${farmId} AND status <> 'resolved'
     ORDER BY risk_level DESC NULLS LAST, title`)).map(h => ({ ...h, reviewDue: h.reviewDue ? String(h.reviewDue).slice(0, 10) : null }));
-  return { layers, paddocks, features, views, hazards };
+  // Machines someone has put on the map
+  const equipment = rowsOf(await db.execute(sql`
+    SELECT id, name, type, status, latitude::float AS lat, longitude::float AS lng, located_at AS "locatedAt"
+    FROM equipment WHERE farm_id = ${farmId} AND is_active AND latitude IS NOT NULL AND longitude IS NOT NULL
+    ORDER BY name`)).map(e => ({ ...e, locatedAt: isoUtc(e.locatedAt) }));
+  return { layers, paddocks, features, views, hazards, equipment };
 }
 
 /**
@@ -340,25 +348,39 @@ function kindMatches(kind: FeatureKind, geometry: Geo) {
   if (!ok.includes(geometry?.type)) throw new MapError(`A ${kind} can't be a ${geometry?.type ?? 'missing shape'}`);
 }
 
-export async function createFeature(farmId: string, userId: string, input: { layerId: string; kind: FeatureKind; name?: string | null; notes?: string | null; geometry: Geo; radiusM?: number | null; properties?: Record<string, unknown> }) {
+/**
+ * A farm asset's type must be known and drawn with a shape that suits it (a trough is a point,
+ * a water line a line)
+ */
+function checkAssetType(assetType: string | null | undefined, kind: FeatureKind) {
+  if (assetType == null) return;
+  const t = assetTypeOf(assetType);
+  if (!t) throw new MapError('That kind of asset is not known');
+  if (!(t.shapes as readonly string[]).includes(kind)) {
+    throw new MapError(`A ${t.label.toLowerCase()} is drawn as ${t.shapes.map(s => (s === 'point' ? 'a point' : s === 'line' ? 'a line' : 'an area')).join(' or ')}`);
+  }
+}
+
+export async function createFeature(farmId: string, userId: string, input: { layerId: string; kind: FeatureKind; assetType?: string | null; name?: string | null; notes?: string | null; geometry: Geo; radiusM?: number | null; properties?: Record<string, unknown> }) {
   return db.transaction(async tx => {
     const layer = await layerOf(tx, farmId, input.layerId);
     if (layer.locked) throw new MapError(`"${layer.name}" is locked. Unlock it to add to it.`, 409);
     kindMatches(input.kind, input.geometry);
+    checkAssetType(input.assetType, input.kind);
     if (input.kind === 'circle' && !(Number(input.radiusM) > 0)) throw new MapError('A circle needs a radius');
     const geom = input.kind === 'polygon' ? geomSql(input.geometry, 'area') : geomSql(input.geometry, 'any');
     await checkShape(tx, geom, input.kind === 'polygon' ? 'area' : 'any', input.geometry);
     const [row] = rowsOf(await tx.execute(sql`
-      INSERT INTO map_features (farm_id, layer_id, kind, name, notes, properties, geom, radius_m, created_by)
-      VALUES (${farmId}, ${input.layerId}, ${input.kind}, ${input.name ?? null}, ${input.notes ?? null},
+      INSERT INTO map_features (farm_id, layer_id, kind, asset_type, name, notes, properties, geom, radius_m, created_by)
+      VALUES (${farmId}, ${input.layerId}, ${input.kind}, ${input.assetType ?? null}, ${input.name ?? null}, ${input.notes ?? null},
               ${JSON.stringify(input.properties ?? {})}::jsonb, (${geom})::geography, ${input.radiusM ?? null}, ${userId})
       RETURNING id`));
-    await audit(tx, farmId, userId, 'feature', row.id, 'create', null, { layer: layer.key, kind: input.kind, name: input.name });
+    await audit(tx, farmId, userId, 'feature', row.id, 'create', null, { layer: layer.key, kind: input.kind, assetType: input.assetType ?? undefined, name: input.name });
     return { id: row.id as string };
   });
 }
 
-export async function updateFeature(farmId: string, userId: string, id: string, input: { layerId?: string; name?: string | null; notes?: string | null; geometry?: Geo; radiusM?: number | null; properties?: Record<string, unknown>; version?: number }) {
+export async function updateFeature(farmId: string, userId: string, id: string, input: { layerId?: string; assetType?: string | null; name?: string | null; notes?: string | null; geometry?: Geo; radiusM?: number | null; properties?: Record<string, unknown>; version?: number }) {
   return db.transaction(async tx => {
     const [f] = rowsOf(await tx.execute(sql`
       SELECT f.*, ST_AsGeoJSON(f.geom, 7)::json AS geometry, l.locked, l.name AS layer_name
@@ -372,6 +394,7 @@ export async function updateFeature(farmId: string, userId: string, id: string, 
       const target = await layerOf(tx, farmId, input.layerId);
       if (target.locked) throw new MapError(`"${target.name}" is locked`, 409);
     }
+    if (input.assetType !== undefined) checkAssetType(input.assetType, f.kind);
     let geomUpdate = sql`geom`;
     if (input.geometry) {
       kindMatches(f.kind, input.geometry);
@@ -382,6 +405,7 @@ export async function updateFeature(farmId: string, userId: string, id: string, 
     await tx.execute(sql`
       UPDATE map_features SET
         layer_id = ${input.layerId ?? f.layer_id},
+        asset_type = ${input.assetType === undefined ? f.asset_type : input.assetType},
         name = ${input.name === undefined ? f.name : input.name},
         notes = ${input.notes === undefined ? f.notes : input.notes},
         properties = ${JSON.stringify(input.properties ?? f.properties)}::jsonb,
@@ -391,8 +415,8 @@ export async function updateFeature(farmId: string, userId: string, id: string, 
         updated_at = now()
       WHERE id = ${id}`);
     await audit(tx, farmId, userId, 'feature', id, 'update',
-      { name: f.name, layerId: f.layer_id, geometry: input.geometry ? f.geometry : undefined, radiusM: f.radius_m },
-      { name: input.name, layerId: input.layerId, geometry: input.geometry, radiusM: input.radiusM });
+      { name: f.name, layerId: f.layer_id, assetType: input.assetType !== undefined ? f.asset_type : undefined, geometry: input.geometry ? f.geometry : undefined, radiusM: f.radius_m },
+      { name: input.name, layerId: input.layerId, assetType: input.assetType, geometry: input.geometry, radiusM: input.radiusM });
   });
 }
 

@@ -6,9 +6,16 @@ import logger from '../config/logger';
 import {
   MapError, mapState, createPaddock, setPaddockBoundary, clearPaddockBoundary, updatePaddockDetails, archivePaddock,
   splitPaddock, mergePaddocks, paddockHistory, createFeature, updateFeature, deleteFeature, createLayer, updateLayer,
-  archiveLayer, saveView, deleteView, exportMap, importShapes,
+  archiveLayer, saveView, deleteView, exportMap, importShapes, ensureLayers,
 } from '../domain/farm-map';
 import { mapAudit } from '../domain/map-audit';
+import { assetDetail, equipmentDetail, getAsset, setEquipmentLocation } from '../domain/map-assets';
+import { getOrCreateAssetChannel, getOrCreateEquipmentChannel } from '../domain/chat';
+import { saveAttachments, toApiAttachment } from '../domain/attachments';
+import { uploadAttachments } from '../middleware/upload';
+import { ASSET_KEYS, ASSETS_LAYER, assetType as assetTypeOf } from '@shared/map-assets';
+import { db } from '../db';
+import { sql } from 'drizzle-orm';
 import { EXCLUSION_ACTIVITIES, createExclusion, updateExclusion, archiveExclusion, listExclusions, paddockAreas } from '../domain/exclusions';
 import {
   PLAN_ACTIVITIES, RATE_UNITS, createPlan, updatePlan, getPlan, listPlans, addZone, updateZone, deleteZone, approvePlan, copyPlan, cancelPlan,
@@ -27,6 +34,12 @@ const note = z.string().trim().max(500).optional().nullable();
 async function requireManager(req: Request) {
   const role = await getFarmRole(getUserId(req)!, getFarmId(req)!);
   if (role !== 'owner' && role !== 'manager') throw new MapError('Only owners and managers can change the farm map', 403);
+}
+
+// Adding photos to an asset, or moving a machine: the farm's own staff (not viewers or contractors)
+async function requireStaff(req: Request, what: string) {
+  const role = await getFarmRole(getUserId(req)!, getFarmId(req)!);
+  if (role !== 'owner' && role !== 'manager' && role !== 'worker') throw new MapError(`Only the farm's staff can ${what}`, 403);
 }
 
 function handle(res: Response, error: unknown, message: string) {
@@ -248,6 +261,7 @@ router.get('/paddocks/:id/history', route(async (req, res) => {
 const featureInput = z.object({
   layerId: uuid,
   kind: z.enum(['point', 'line', 'polygon', 'circle']),
+  assetType: z.enum(ASSET_KEYS).optional().nullable(),
   name: z.string().trim().max(120).optional().nullable(),
   notes: z.string().max(2000).optional().nullable(),
   geometry,
@@ -362,5 +376,83 @@ router.post('/import', route(async (req, res) => {
   const { farmId, userId } = ctx(req);
   res.json(await importShapes(farmId, userId, input));
 }, 'Failed to import'));
+
+// ----- Farm assets and machines (build guide M1) -----
+
+// POST /api/farm-map/assets - add a trough, gate, bore, water line, ... on the Farm assets layer
+router.post('/assets', route(async (req, res) => {
+  await requireManager(req);
+  const input = featureInput.omit({ layerId: true, assetType: true, properties: true })
+    .extend({ assetType: z.enum(ASSET_KEYS), kind: z.enum(['point', 'line', 'polygon']) }).parse(req.body);
+  const { farmId, userId } = ctx(req);
+  await ensureLayers(farmId);
+  const [layer] = (await db.execute(sql`SELECT id FROM map_layers WHERE farm_id = ${farmId} AND key = ${ASSETS_LAYER} AND archived_at IS NULL`) as any).rows;
+  if (!layer) throw new MapError('The Farm assets layer has been removed', 409);
+  // An asset left unnamed is called what it is ("Trough")
+  const name = input.name?.trim() || assetTypeOf(input.assetType)!.label;
+  res.status(201).json(await createFeature(farmId, userId, { ...input, name, layerId: layer.id }));
+}, 'Failed to add the asset'));
+
+// GET /api/farm-map/assets/:id - the asset with its photos, maintenance (jobs done there), open jobs and chat
+router.get('/assets/:id', route(async (req, res) => {
+  res.json(await assetDetail(getFarmId(req)!, uuid.parse(req.params.id)));
+}, 'Failed to load the asset'));
+
+// POST /api/farm-map/assets/:id/photos - multipart "files"
+router.post('/assets/:id/photos', (req, res, next) => {
+  uploadAttachments(req, res, (err: any) => (err ? res.status(400).json({ error: err.message }) : next()));
+}, route(async (req, res) => {
+  await requireStaff(req, 'add photos to an asset');
+  const farmId = getFarmId(req)!;
+  const asset = await getAsset(farmId, uuid.parse(req.params.id));
+  if (!asset) throw new MapError('Asset not found', 404);
+  const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+  if (files.length === 0) throw new MapError('Attach at least one photo');
+  const saved = await saveAttachments(farmId, 'map_asset', asset.id, files, getUserId(req)!);
+  res.status(201).json(saved.map(toApiAttachment));
+}, 'Failed to add photos'));
+
+// POST /api/farm-map/assets/:id/chat - the asset's chat channel (started the first time)
+router.post('/assets/:id/chat', route(async (req, res) => {
+  const { farmId, userId } = ctx(req);
+  const asset = await getAsset(farmId, uuid.parse(req.params.id));
+  if (!asset) throw new MapError('Asset not found', 404);
+  const label = assetTypeOf(asset.assetType)?.label ?? 'Asset';
+  const name = asset.name && asset.name !== label ? `${label}: ${asset.name}` : label;
+  const channel = await getOrCreateAssetChannel(asset.id, name, farmId, userId);
+  res.json({ channelId: channel.id });
+}, 'Failed to open the chat'));
+
+// GET /api/farm-map/equipment - the farm's machines, to choose one to put on the map
+router.get('/equipment', route(async (req, res) => {
+  const rows = (await db.execute(sql`
+    SELECT id, name, type, latitude::float AS lat, longitude::float AS lng FROM equipment
+    WHERE farm_id = ${getFarmId(req)!} AND is_active ORDER BY name`) as any).rows;
+  res.json(rows);
+}, 'Failed to load the machines'));
+
+// GET /api/farm-map/equipment/:id - where it is, service history and plans, jobs and chat
+router.get('/equipment/:id', route(async (req, res) => {
+  res.json(await equipmentDetail(getFarmId(req)!, uuid.parse(req.params.id)));
+}, 'Failed to load the machine'));
+
+// PUT /api/farm-map/equipment/:id/location - { lat, lng } to put it on the map, or { lat: null } to take it off
+router.put('/equipment/:id/location', route(async (req, res) => {
+  await requireStaff(req, 'move machines on the map');
+  const body = z.union([
+    z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }),
+    z.object({ lat: z.null() }),
+  ]).parse(req.body);
+  await setEquipmentLocation(getFarmId(req)!, uuid.parse(req.params.id), body.lat === null ? null : body as { lat: number; lng: number });
+  res.json({ ok: true });
+}, 'Failed to move the machine'));
+
+// POST /api/farm-map/equipment/:id/chat - the machine's chat channel (started the first time)
+router.post('/equipment/:id/chat', route(async (req, res) => {
+  const { farmId, userId } = ctx(req);
+  const e = await equipmentDetail(farmId, uuid.parse(req.params.id));
+  const channel = await getOrCreateEquipmentChannel(e.id, `Equipment: ${e.name}`, farmId, userId);
+  res.json({ channelId: channel.id });
+}, 'Failed to open the chat'));
 
 export default router;

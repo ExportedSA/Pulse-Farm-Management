@@ -16,6 +16,8 @@ import { createRecord } from "../domain/records";
 import { saveAttachments } from "../domain/attachments";
 import { farmClock } from "../domain/job-reminders";
 import { notifyUsers } from "../domain/notifications";
+import { jobTarget } from "../domain/map-assets";
+import { MapError } from "../domain/farm-map";
 
 const router = Router();
 router.use(requireFarm);
@@ -92,6 +94,9 @@ const jobFieldsSchema = z.object({
   checklistItems: jsonOrValue(checklistSchema).optional(),
   estimatedDuration: optionalNumber,
   existingPhotos: jsonOrValue(z.array(z.string())).optional(),
+  // Made from a farm asset or a machine on the map: pinned where it is (build guide M1)
+  mapFeatureId: z.preprocess(v => (v === "" || v === "null" ? null : v), z.string().uuid().nullable()).optional(),
+  equipmentId: z.preprocess(v => (v === "" || v === "null" ? null : v), z.string().uuid().nullable()).optional(),
 });
 
 async function savePhotos(req: Request): Promise<string[]> {
@@ -227,6 +232,8 @@ async function toApiJobs(rows: Job[]) {
       completionLatitude: job.completionLatitude != null ? Number(job.completionLatitude) : null,
       completionLongitude: job.completionLongitude != null ? Number(job.completionLongitude) : null,
       completionRecordId: job.completionRecordId,
+      mapFeatureId: job.mapFeatureId,
+      equipmentId: job.equipmentId,
     };
   });
 }
@@ -261,6 +268,9 @@ function handleError(res: any, error: unknown, message: string) {
   }
   if (error instanceof z.ZodError) {
     return res.status(400).json({ error: "Validation failed", details: error.errors });
+  }
+  if (error instanceof MapError) {
+    return res.status(error.status).json({ error: error.message });
   }
   console.error(`${message}:`, error);
   res.status(500).json({ error: message });
@@ -310,11 +320,17 @@ router.post("/", uploadMultiplePhotos, async (req, res) => {
     if (!isManager(role) && assignees.some(id => id !== userId)) {
       throw new Forbidden("Only owners and managers can give jobs to other people");
     }
+    // Made from an asset or machine: pinned at it, in its paddock, and named after it unless the
+    // form says otherwise
+    const target = data.mapFeatureId || data.equipmentId
+      ? await jobTarget(farmId, { mapFeatureId: data.mapFeatureId, equipmentId: data.equipmentId })
+      : null;
     const photoUrls = await savePhotos(req);
-    const pastureId = await validPasture(farmId, data.pastureId);
+    const pastureId = await validPasture(farmId, data.pastureId ?? target?.pastureId);
     // No pin but a mapped paddock: pin it in the middle of the paddock
     const pin = data.latitude != null && data.longitude != null
       ? { latitude: data.latitude.toString(), longitude: data.longitude.toString() }
+      : target?.pin ? { latitude: target.pin.lat.toString(), longitude: target.pin.lng.toString() }
       : await paddockCenter(pastureId);
 
     const [job] = await db.insert(jobs).values({
@@ -322,7 +338,7 @@ router.post("/", uploadMultiplePhotos, async (req, res) => {
       createdById: userId,
       title: data.title,
       description: data.description,
-      location: data.location,
+      location: data.location ?? target?.name ?? undefined,
       latitude: pin?.latitude,
       longitude: pin?.longitude,
       pastureId,
@@ -338,6 +354,8 @@ router.post("/", uploadMultiplePhotos, async (req, res) => {
       checklistItems: data.checklistItems ?? [],
       estimatedDuration: data.estimatedDuration,
       photoUrls,
+      mapFeatureId: data.mapFeatureId ?? null,
+      equipmentId: data.equipmentId ?? null,
     }).returning();
     await setAssignees(job.id, assignees);
     await notifyAssigned(job, assignees, userId);
@@ -378,6 +396,8 @@ async function updateJob(req: Request, body: unknown): Promise<any> {
   const newPhotos = await savePhotos(req);
   const { assignedTo, existingPhotos, startDate, endDate, latitude, longitude, status, pastureId, ...rest } = data;
 
+  // An asset or machine it's linked to must be on this farm
+  if (rest.mapFeatureId || rest.equipmentId) await jobTarget(farmId, { mapFeatureId: rest.mapFeatureId, equipmentId: rest.equipmentId });
   const updates: Partial<typeof jobs.$inferInsert> = { ...rest, updatedAt: new Date() };
   if (startDate !== undefined) updates.startDate = new Date(startDate);
   if (endDate !== undefined) updates.endDate = endDate ? new Date(endDate) : null;

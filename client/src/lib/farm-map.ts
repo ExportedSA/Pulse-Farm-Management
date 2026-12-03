@@ -10,6 +10,8 @@ export interface MapPaddock {
 }
 export interface MapFeature {
   id: string; layerId: string; kind: "point" | "line" | "polygon" | "circle"; name: string | null; notes: string | null;
+  // Set for farm assets (trough, gate, bore, ...), see @shared/map-assets
+  assetType?: string | null;
   properties: Record<string, any>; radiusM: number | null; version: number; updatedAt: string;
   geometry: GeoJSON.Geometry; areaHa: number | null; lengthM: number | null;
 }
@@ -41,7 +43,24 @@ export interface MapHazard {
   id: string; title: string; type: string; riskLevel: number | null; status: string; location: string | null;
   controls: string | null; reviewDue: string | null; radiusM: number | null; geometry: GeoJSON.Geometry | null;
 }
-export interface MapState { layers: MapLayer[]; paddocks: MapPaddock[]; features: MapFeature[]; views: MapView[]; exclusions: Exclusion[]; plans: PlanSummary[]; hazards: MapHazard[] }
+// A machine someone has put on the map
+export interface MapEquipment { id: string; name: string; type: string; status: string; lat: number; lng: number; locatedAt: string | null }
+export interface MapState { layers: MapLayer[]; paddocks: MapPaddock[]; features: MapFeature[]; views: MapView[]; exclusions: Exclusion[]; plans: PlanSummary[]; hazards: MapHazard[]; equipment?: MapEquipment[] }
+
+// What tapping an asset or a machine shows (build guide M1)
+export interface LinkedJob { id: string; title: string; status: string; priority: string; startDate: string | null; completedAt: string | null; completionNote: string | null; completedByName: string | null }
+export interface AssetPhoto { id: string; url: string; fileName: string | null; kind: string; createdAt: string }
+export interface AssetDetail {
+  id: string; assetType: string; label: string; kind: string; name: string | null; notes: string | null; version: number;
+  geometry: GeoJSON.Geometry; lat: number; lng: number; photos: AssetPhoto[]; jobs: LinkedJob[]; maintenance: LinkedJob[]; channelId: string | null;
+}
+export interface EquipmentDetail {
+  id: string; name: string; type: string; status: string; model: string | null; manufacturer: string | null; location: string | null;
+  lat: number | null; lng: number | null; locatedAt: string | null; lastServiceDate: string | null; nextServiceDue: string | null;
+  service: { id: string; serviceDate: string; serviceType: string; description: string | null; performedBy: string | null }[];
+  plans: { id: string; maintenanceType: string; frequency: string; nextDue: string }[];
+  jobs: LinkedJob[]; doneJobs: LinkedJob[]; channelId: string | null;
+}
 
 export const EXCLUSION_ACTIVITIES = [
   { key: "all", label: "Everything" },
@@ -83,6 +102,21 @@ const send = <T,>(method: string, url: string, body?: unknown) =>
 
 export const farmMap = {
   state: () => api<MapState>("/api/farm-map"),
+  createAsset: (b: { assetType: string; kind: "point" | "line" | "polygon"; name?: string | null; notes?: string | null; geometry: GeoJSON.Geometry }) => send<{ id: string }>("POST", "/api/farm-map/assets", b),
+  asset: (id: string) => api<AssetDetail>(`/api/farm-map/assets/${id}`),
+  addAssetPhotos: (id: string, files: File[]) => {
+    const form = new FormData();
+    files.forEach(f => form.append("files", f));
+    return api<AssetPhoto[]>(`/api/farm-map/assets/${id}/photos`, { method: "POST", body: form });
+  },
+  assetChat: (id: string) => send<{ channelId: string }>("POST", `/api/farm-map/assets/${id}/chat`),
+  machines: () => api<{ id: string; name: string; type: string; lat: number | null; lng: number | null }[]>("/api/farm-map/equipment"),
+  machine: (id: string) => api<EquipmentDetail>(`/api/farm-map/equipment/${id}`),
+  placeMachine: (id: string, at: { lat: number; lng: number } | null) => send("PUT", `/api/farm-map/equipment/${id}/location`, at ?? { lat: null }),
+  machineChat: (id: string) => send<{ channelId: string }>("POST", `/api/farm-map/equipment/${id}/chat`),
+  // A job on the Jobs board made from an asset or machine: pinned where it is
+  jobAt: (b: { title: string; mapFeatureId?: string; equipmentId?: string; priority?: string; startDate?: string; description?: string }) =>
+    send<{ id: string; latitude: number | null; longitude: number | null }>("POST", "/api/jobs", b),
   createPaddock: (b: { name: string; paddockNumber?: number | null; geometry: GeoJSON.Geometry; note?: string }) => send<{ id: string; areaHa: number }>("POST", "/api/farm-map/paddocks", b),
   setBoundary: (id: string, b: { geometry: GeoJSON.Geometry | null; note?: string; updateRecordedArea?: boolean }) => send<{ areaHa: number }>("PUT", `/api/farm-map/paddocks/${id}/boundary`, b),
   updatePaddock: (id: string, b: { name?: string; paddockNumber?: number | null }) => send("PATCH", `/api/farm-map/paddocks/${id}`, b),
@@ -90,7 +124,7 @@ export const farmMap = {
   split: (id: string, line: GeoJSON.LineString, newName: string) => send<{ kept: { areaHa: number }; created: { id: string; name: string; areaHa: number } }>("POST", `/api/farm-map/paddocks/${id}/split`, { line, newName }),
   merge: (keepId: string, otherIds: string[]) => send<{ areaHa: number }>("POST", "/api/farm-map/paddocks/merge", { keepId, otherIds }),
   history: (id: string) => api<BoundaryVersion[]>(`/api/farm-map/paddocks/${id}/history`),
-  createFeature: (b: { layerId: string; kind: MapFeature["kind"]; name?: string | null; notes?: string | null; geometry: GeoJSON.Geometry; radiusM?: number | null; properties?: Record<string, unknown> }) => send<{ id: string }>("POST", "/api/farm-map/features", b),
+  createFeature: (b: { layerId: string; kind: MapFeature["kind"]; assetType?: string | null; name?: string | null; notes?: string | null; geometry: GeoJSON.Geometry; radiusM?: number | null; properties?: Record<string, unknown> }) => send<{ id: string }>("POST", "/api/farm-map/features", b),
   updateFeature: (id: string, b: Partial<{ layerId: string; name: string | null; notes: string | null; geometry: GeoJSON.Geometry; radiusM: number | null; version: number }>) => send("PATCH", `/api/farm-map/features/${id}`, b),
   deleteFeature: (id: string) => send("DELETE", `/api/farm-map/features/${id}`),
   createLayer: (b: { name: string; color?: string }) => send<{ id: string }>("POST", "/api/farm-map/layers", b),
