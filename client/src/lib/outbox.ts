@@ -115,13 +115,16 @@ function sendNow(method: string, url: string, body: unknown, requestId: string, 
 
 const queuedMessage = (label: string) => `${label} saved on this device. It will send when you're back online.`;
 
+/** Why the server refused a save, in its words: the first field it named, else its error */
+function messageOf(data: any, status: number): string {
+  const message = data?.details?.[0]?.message ?? data?.error ?? data?.message;
+  return typeof message === "string" ? message : `Request failed (${status})`;
+}
+
 /** The server's answer to a save sent now: its body, or an Error with `status` when it was refused */
 async function answerOf<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const message = (data as any)?.error ?? (data as any)?.message ?? `Request failed (${res.status})`;
-    throw Object.assign(new Error(typeof message === "string" ? message : `Request failed (${res.status})`), { status: res.status });
-  }
+  if (!res.ok) throw Object.assign(new Error(messageOf(data, res.status)), { status: res.status });
   return data as T;
 }
 
@@ -234,7 +237,7 @@ export async function flushOutbox(onSynced?: () => void) {
         continue;
       }
       const data = await res.json().catch(() => ({}));
-      const msg = (data as any)?.error ?? (data as any)?.message ?? `Request failed (${res.status})`;
+      const msg = messageOf(data, res.status);
       // Not refused, just not yet: still being saved from an earlier try, signed out, or the server
       // is busy. Kept, in order, for the next try.
       if ((res.status === 409 && (data as any)?.code === "request_in_progress") || res.status === 401 || res.status === 429 || res.status >= 500) {
@@ -270,6 +273,42 @@ export function retryOutboxItem(id: string) {
 }
 
 export const outboxHas = (id: string) => read().some(i => i.id === id);
+/** Everything waiting on this device now, oldest first */
+export const outboxItems = () => read();
+
+/** A save from one of the queues the app had before this one, with its files */
+export interface OldQueuedSave {
+  id: string; method: string; url: string; body: unknown; label: string; createdAt: string;
+  files?: { field: string; name: string; type: string; blob: Blob }[];
+}
+
+/**
+ * Moves saves from the app's older queues into this one, in the order they were made and ahead of
+ * anything newer, keeping their ids (so one already sent isn't saved twice). Each is in this queue
+ * before it's returned, so the caller can then remove it from the old one. One whose files can't be
+ * kept stays where it was.
+ */
+export async function adoptIntoOutbox(saves: OldQueuedSave[]): Promise<OldQueuedSave[]> {
+  const adopted: OldQueuedSave[] = [];
+  for (const s of [...saves].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+    if (!outboxHas(s.id)) {
+      const item: OutboxItem = { id: s.id, method: s.method, url: s.url, body: s.body, label: s.label, createdAt: s.createdAt, state: "pending" };
+      if (s.files) {
+        try {
+          await outboxFiles.store.put(s.id, s.files.map(f => f.blob));
+        } catch {
+          continue;
+        }
+        item.files = s.files.map(({ field, name, type }) => ({ field, name, type }));
+      }
+      const items = read();
+      const at = items.findIndex(i => i.createdAt > s.createdAt);
+      write(at < 0 ? [...items, item] : [...items.slice(0, at), item, ...items.slice(at)]);
+    }
+    adopted.push(s);
+  }
+  return adopted;
+}
 
 /**
  * What's waiting on this device. With `drive`, it also sends it when the connection comes back,

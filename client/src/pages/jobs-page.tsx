@@ -21,10 +21,10 @@ import { fetchPaddockMap, PADDOCK_MAP_KEY } from '@/lib/paddock-map';
 import { useFarm } from '@/lib/farm-context';
 import { CompleteJobDialog } from '@/components/jobs/CompleteJobDialog';
 import { EditJobDialog } from '@/components/jobs/EditJobDialog';
-import { cacheJobs, cachedJobs, drainJobOutbox, listJobOutbox, onJobOutboxChange, sendJobAction } from '@/lib/job-outbox';
+import { cacheJobs, cachedJobs, isJobAction, sendJobAction, waitingJobStatus } from '@/lib/job-outbox';
 import { ChecklistManager, CompactChecklist, type ChecklistItem } from '@/components/ChecklistManager';
 import { toast } from 'sonner';
-import { send, sendForm } from '@/lib/outbox';
+import { flushOutbox, outboxItems, send, sendForm, useOutbox } from '@/lib/outbox';
 
 import { 
   Calendar, 
@@ -140,7 +140,10 @@ export default function JobsPage() {
   const [editingPin, setEditingPin] = useState(false);
   const [completing, setCompleting] = useState<Job | null>(null);
   const [editingJob, setEditingJob] = useState<Job | null>(null);
-  const [waitingToSend, setWaitingToSend] = useState(0);
+  // Job starts and finishes saved on this phone without signal (lib/outbox.ts; the header sends
+  // them): the list is reloaded once they've gone
+  const outbox = useOutbox(synced => { if (synced.some(isJobAction)) loadJobs(); }, false);
+  const waitingToSend = outbox.pending.filter(isJobAction).length;
   const [offlineSince, setOfflineSince] = useState<string | null>(null);
 
   // Map view state
@@ -260,11 +263,8 @@ export default function JobsPage() {
         setOfflineSince(cached.savedAt);
       }
       // Starts and completions still waiting to send show as done here
-      for (const item of await listJobOutbox().catch(() => [])) {
-        data = data.map(j => (j.id === item.action.jobId
-          ? { ...j, status: item.action.kind === 'start' ? 'in-progress' : 'completed' }
-          : j));
-      }
+      const waiting = waitingJobStatus(outboxItems());
+      data = data.map(j => (waiting.has(j.id) ? { ...j, status: waiting.get(j.id)! } : j));
       setJobs(data);
       // Opened from a "New job for you" notification
       const linked = new URLSearchParams(window.location.search).get('job');
@@ -405,7 +405,7 @@ export default function JobsPage() {
   // Start a job (works without signal); completing goes through the Complete dialog
   async function startJob(jobId: string) {
     try {
-      const result = await sendJobAction({ kind: 'start', jobId });
+      const result = await sendJobAction({ kind: 'start', jobId, title: jobs.find(j => j.id === jobId)?.title });
       if (result.queued) {
         setJobs(prev => prev.map(j => (j.id === jobId ? { ...j, status: 'in-progress' } : j)));
         toast.success("No signal: started on this phone. It will send when you're back online.");
@@ -419,27 +419,6 @@ export default function JobsPage() {
   }
 
   const finishJob = (job: Job) => setCompleting(job);
-
-  // Send anything saved offline when the page opens or signal comes back
-  useEffect(() => {
-    const refresh = () => listJobOutbox().then(items => setWaitingToSend(items.length)).catch(() => {});
-    const upload = async () => {
-      const { sent, refused } = await drainJobOutbox();
-      refused.forEach(r => toast.error(`A saved job update couldn't be sent: ${r.error}`));
-      if (sent > 0 || refused.length > 0) {
-        if (sent > 0) toast.success(`Sent ${sent} job update${sent === 1 ? '' : 's'} saved while offline`);
-        loadJobs();
-      }
-    };
-    refresh();
-    upload();
-    const stop = onJobOutboxChange(refresh);
-    window.addEventListener('online', upload);
-    return () => {
-      stop();
-      window.removeEventListener('online', upload);
-    };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Workers start on their own jobs
   useEffect(() => {
@@ -1219,7 +1198,7 @@ export default function JobsPage() {
           </p>
         )}
         {waitingToSend > 0 && (
-          <button type="button" onClick={() => drainJobOutbox().then(() => loadJobs())}
+          <button type="button" onClick={() => flushOutbox()}
             className="mb-4 rounded-full bg-amber-100 text-amber-900 border border-amber-300 px-3 py-1 text-xs font-medium">
             {waitingToSend} job update{waitingToSend === 1 ? '' : 's'} waiting to send. Tap to try now.
           </button>

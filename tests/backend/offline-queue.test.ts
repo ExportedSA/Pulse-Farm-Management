@@ -7,7 +7,9 @@
 // browser test setup needs jsdom, which isn't installed). Files kept with a save use an in-memory
 // stand-in for IndexedDB.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { send, sendForm, flushOutbox, retryOutboxItem, discardOutboxItem, outboxFiles } from '../../client/src/lib/outbox';
+import { send, sendForm, flushOutbox, retryOutboxItem, discardOutboxItem, outboxFiles, outboxItems, adoptIntoOutbox } from '../../client/src/lib/outbox';
+import { sendJobAction, waitingJobStatus, isJobAction } from '../../client/src/lib/job-outbox';
+import { saveRecord, waitingRecords } from '../../client/src/lib/records';
 
 const store = new Map<string, string>();
 const storage = {
@@ -185,5 +187,78 @@ describe('the offline queue', () => {
     await vi.waitFor(() => expect(read()).toEqual([]));
     expect(order).toEqual(['/api/treatments', '/api/treatments/t1/doses']);
     expect(treatment.queued).toBe(true);
+  });
+  it('keeps a job started and finished without signal, finishing with its photos, and shows them meanwhile', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    online = false;
+    expect(await sendJobAction({ kind: 'start', jobId: 'j1', title: 'Fix trough' })).toEqual({ queued: true });
+    const photo = new File(['TEST photo'], 'trough.jpg', { type: 'image/jpeg' });
+    expect(await sendJobAction({ kind: 'complete', jobId: 'j1', title: 'Fix trough', note: 'Done', latitude: -38.1, longitude: 175.2 }, [photo]))
+      .toEqual({ queued: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(read().map((i: any) => i.label)).toEqual(['Start job: Fix trough', 'Finish job: Fix trough']);
+    expect(waitingJobStatus(outboxItems()).get('j1')).toBe('completed');
+    expect(outboxItems().every(isJobAction)).toBe(true);
+
+    online = true;
+    fetchMock.mockResolvedValueOnce(answer(200, { id: 'j1', status: 'in-progress' })).mockResolvedValueOnce(answer(200, { id: 'j1', status: 'completed' }));
+    await flushOutbox();
+    expect(read()).toEqual([]);
+    expect(fetchMock.mock.calls.map(c => `${c[1].method} ${c[0]}`)).toEqual(['PATCH /api/jobs/j1', 'POST /api/jobs/j1/complete']);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ status: 'in-progress' });
+    const form = fetchMock.mock.calls[1][1].body as FormData;
+    expect(form.get('note')).toBe('Done');
+    expect(form.get('latitude')).toBe('-38.1');
+    expect((form.get('photos') as File).name).toBe('trough.jpg');
+    expect(files.size).toBe(0);
+  });
+
+  it('shows a job finish the server refuses in its own words, without keeping it', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(400, { error: 'Validation failed', details: [{ message: 'Tick the required checklist items first' }] })));
+    const e = await sendJobAction({ kind: 'complete', jobId: 'j2' }).catch(err => err);
+    expect(e.message).toBe('Tick the required checklist items first');
+    expect(read()).toEqual([]);
+  });
+
+  it('keeps a record made without signal, with its files, and sends it with its clientId as the request id', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    online = false;
+    const draft = { type: 'note', title: 'TEST gate left open', occurredAt: '2026-11-30T20:00:00.000Z', details: {} } as any;
+    const file = new File(['TEST'], 'gate.jpg', { type: 'image/jpeg' });
+    expect(await saveRecord(draft, [file])).toBe('queued');
+    const [w] = waitingRecords(outboxItems());
+    expect(w).toMatchObject({ draft: { title: 'TEST gate left open' }, fileCount: 1, state: 'pending' });
+
+    online = true;
+    fetchMock.mockResolvedValueOnce(answer(201, { id: 'r1' }));
+    await flushOutbox();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/records');
+    expect(init.headers['Idempotency-Key']).toBe(w.id);
+    const form = init.body as FormData;
+    expect(JSON.parse(form.get('data') as string)).toMatchObject({ title: 'TEST gate left open', clientId: w.id });
+    expect((form.get('files') as File).name).toBe('gate.jpg');
+    expect(waitingRecords(outboxItems())).toEqual([]);
+  });
+
+  it('takes in saves from the older queues ahead of newer ones, with their files and ids, and only once', async () => {
+    online = false;
+    await send('POST', '/api/newer', {}, { label: 'newer' }).catch(() => {});
+    const blob = new Blob(['TEST photo']);
+    const old = [
+      { id: 'old-2', method: 'POST', url: '/api/jobs/j9/complete', body: { note: 'x' }, label: 'Finish job', createdAt: '2026-11-02T00:00:00.000Z',
+        files: [{ field: 'photos', name: 'a.jpg', type: 'image/jpeg', blob }] },
+      { id: 'old-1', method: 'PATCH', url: '/api/jobs/j9', body: { status: 'in-progress' }, label: 'Start job', createdAt: '2026-11-01T00:00:00.000Z' },
+    ];
+    expect((await adoptIntoOutbox(old)).map(s => s.id)).toEqual(['old-1', 'old-2']);
+    expect(read().map((i: any) => i.id).slice(0, 2)).toEqual(['old-1', 'old-2']);
+    expect(read()[2].label).toBe('newer');
+    expect(read()[1].files).toEqual([{ field: 'photos', name: 'a.jpg', type: 'image/jpeg' }]);
+    expect(files.get('old-2')).toEqual([blob]);
+    // Again (the old store couldn't be cleared last time): nothing doubles up
+    await adoptIntoOutbox(old);
+    expect(read()).toHaveLength(3);
   });
 });

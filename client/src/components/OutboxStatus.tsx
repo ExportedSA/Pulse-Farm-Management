@@ -5,7 +5,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useEffect } from "react";
 import { useOutbox, flushOutbox } from "@/lib/outbox";
+import { adoptOldJobActions } from "@/lib/job-outbox";
+import { adoptOldRecords } from "@/lib/records";
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-NZ", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -17,6 +20,11 @@ export function OutboxStatus() {
     queryClient.invalidateQueries();
     toast.success(synced.length === 1 ? `${synced[0].label} sent` : `${synced.length} saved records sent`);
   });
+  // Job starts and finishes, and new records, saved by the app's earlier version in queues of their
+  // own: moved into this one, in the order they were made, then sent with the rest
+  useEffect(() => {
+    void Promise.allSettled([adoptOldJobActions(), adoptOldRecords()]).then(() => flushOutbox());
+  }, []);
   if (!items.length) return null;
 
   return (
