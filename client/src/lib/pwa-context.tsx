@@ -7,7 +7,6 @@ interface PWAContextType {
   isOnline: boolean;
   isUpdateAvailable: boolean;
   canInstall: boolean;
-  offlineQueueCount: number;
   installApp: () => void;
   updateServiceWorker: () => void;
   clearCache: () => Promise<void>;
@@ -31,7 +30,6 @@ export function PWAProvider({ children }: PWAProviderProps) {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [isUpdateAvailable, setIsUpdateAvailable] = useState(false);
   const [canInstall, setCanInstall] = useState(false);
-  const [offlineQueueCount, setOfflineQueueCount] = useState(0);
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
   const { toast } = useToast();
@@ -41,15 +39,9 @@ export function PWAProvider({ children }: PWAProviderProps) {
       setIsOnline(true);
       toast({
         title: 'Back online',
-        description: 'Syncing offline changes...',
+        description: 'Sending anything saved while offline...',
       });
-      
-      if ('serviceWorker' in navigator) {
-        const registration = await navigator.serviceWorker.ready;
-        if (registration.active) {
-          registration.active.postMessage({ type: 'SYNC_QUEUE' });
-        }
-      }
+      // Saves made without signal are sent from the header (components/OutboxStatus.tsx)
     };
 
     const handleOffline = () => {
@@ -86,12 +78,6 @@ export function PWAProvider({ children }: PWAProviderProps) {
 
   useEffect(() => {
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.ready.then(async (registration) => {
-        if (navigator.onLine && registration.active) {
-          registration.active.postMessage({ type: 'SYNC_QUEUE' });
-        }
-      });
-      
       // A new version took over: say so, and let the person reload when it suits them (an
       // automatic reload could lose unsaved work, such as a paddock being drawn)
       const stopWatching = watchForUpdates(navigator.serviceWorker, () => {
@@ -103,23 +89,6 @@ export function PWAProvider({ children }: PWAProviderProps) {
         });
       });
 
-      navigator.serviceWorker.addEventListener('message', (event) => {
-        if (event.data && event.data.type === 'SYNC_COMPLETE') {
-          const { successCount, totalCount } = event.data;
-          if (successCount > 0) {
-            toast({
-              title: 'Sync complete',
-              description: `${successCount} of ${totalCount} offline changes synced successfully.`,
-            });
-          }
-          setOfflineQueueCount(0);
-        }
-        
-        if (event.data && event.data.type === 'QUEUE_UPDATED') {
-          const { queueLength } = event.data;
-          setOfflineQueueCount(queueLength);
-        }
-      });
 
       // sw.js takes over as soon as it's installed, so a worker is rarely left waiting; if one is,
       // updateServiceWorker() lets it take over and the notice above follows
@@ -175,7 +144,6 @@ export function PWAProvider({ children }: PWAProviderProps) {
         isOnline,
         isUpdateAvailable,
         canInstall,
-        offlineQueueCount,
         installApp,
         updateServiceWorker,
         clearCache,

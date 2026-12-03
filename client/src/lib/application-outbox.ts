@@ -2,7 +2,7 @@
 // offline queue (outbox.ts). New jobs also carry a clientId, so a retry never makes a second job. A
 // change to a job that someone else changed meanwhile comes back as a conflict and is kept, flagged,
 // for the person to look at: it is never forced over the newer version.
-// (Task jobs have their own outbox in job-outbox.ts, because they carry photos.)
+// (Starting and finishing task jobs go through the same queue: job-outbox.ts.)
 import { useOutbox } from "./outbox";
 
 export { queued, QueuedError, flushOutbox, discardOutboxItem, saveMessage, type OutboxItem } from "./outbox";

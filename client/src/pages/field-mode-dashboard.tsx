@@ -28,7 +28,6 @@ export default function FieldModeDashboard() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const [pendingActions, setPendingActions] = useState(0);
   const [showTemplateDialog, setShowTemplateDialog] = useState(false);
   const [showBatchDialog, setShowBatchDialog] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -80,13 +79,6 @@ export default function FieldModeDashboard() {
     
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    
-    // Check pending actions
-    const checkPending = async () => {
-      const actions = await offlineStorage.getPendingActions();
-      setPendingActions(actions.length);
-    };
-    checkPending();
     
     return () => {
       window.removeEventListener('online', handleOnline);
@@ -306,35 +298,6 @@ export default function FieldModeDashboard() {
     }
   };
 
-  // Sync offline data
-  const syncOfflineData = async () => {
-    const actions = await offlineStorage.getPendingActions();
-    if (actions.length === 0) {
-      toast.info("No pending actions to sync");
-      return;
-    }
-
-    try {
-      const res = await fetch("/api/mobile/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ actions }),
-      });
-      
-      if (res.ok) {
-        const result = await res.json();
-        // Remove synced actions
-        for (const action of actions) {
-          await offlineStorage.removePendingAction(action.id);
-        }
-        setPendingActions(0);
-        toast.success(`Synced ${result.successful} actions`);
-      }
-    } catch (error) {
-      toast.error("Sync failed - will retry when online");
-    }
-  };
-
   const toggleAnimalSelection = (animalId: string) => {
     setSelectedAnimals(prev => 
       prev.includes(animalId) 
@@ -441,14 +404,6 @@ export default function FieldModeDashboard() {
             {isOnline ? <Wifi className="h-4 w-4" /> : <WifiOff className="h-4 w-4" />}
             <span className="text-sm font-medium">{isOnline ? 'Online' : 'Offline'}</span>
           </div>
-          
-          {/* Pending Actions */}
-          {pendingActions > 0 && (
-            <Button variant="outline" size="sm" onClick={syncOfflineData} disabled={!isOnline}>
-              <Upload className="h-4 w-4 mr-2" />
-              Sync ({pendingActions})
-            </Button>
-          )}
         </div>
       </div>
 
@@ -985,10 +940,6 @@ export default function FieldModeDashboard() {
                 <Badge variant="secondary">{offlineAnimalsCount}</Badge>
               </div>
               <div className="flex justify-between items-center">
-                <span>Pending Actions</span>
-                <Badge variant={pendingActions > 0 ? "default" : "secondary"}>{pendingActions}</Badge>
-              </div>
-              <div className="flex justify-between items-center">
                 <span>Captured Photos</span>
                 <Badge variant="secondary">{capturedPhotos.length}</Badge>
               </div>
@@ -1014,20 +965,7 @@ export default function FieldModeDashboard() {
                 <RefreshCw className="h-4 w-4 mr-2" />
                 Refresh Cache
               </Button>
-              <Button 
-                variant="outline" 
-                className="flex-1"
-                onClick={syncOfflineData}
-                disabled={!isOnline || pendingActions === 0}
-              >
-                <Upload className="h-4 w-4 mr-2" />
-                Sync Now
-              </Button>
             </div>
-
-            <p className="text-xs text-muted-foreground text-center">
-              Offline data is automatically synced when you reconnect to the internet.
-            </p>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowOfflineData(false)}>

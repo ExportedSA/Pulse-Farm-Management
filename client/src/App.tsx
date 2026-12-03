@@ -339,7 +339,7 @@ function AlertsNotification() {
 
 function AppHeader() {
   const { user, signOut } = useAuth();
-  const { isOnline, canInstall, installApp, offlineQueueCount } = usePWA();
+  const { isOnline, canInstall, installApp } = usePWA();
   const [, setLocation] = useLocation();
 
   const handleLogout = async () => {
@@ -389,11 +389,6 @@ function AppHeader() {
             <div title="Offline - Changes will sync when reconnected">
               <WifiOff className="h-4 w-4 text-red-500" data-testid="icon-offline" />
             </div>
-          )}
-          {offlineQueueCount > 0 && (
-            <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 text-xs font-medium bg-red-500 text-white rounded-full" data-testid="badge-offline-queue" title={`${offlineQueueCount} changes queued for sync`}>
-              {offlineQueueCount}
-            </span>
           )}
           <OutboxStatus />
         </div>

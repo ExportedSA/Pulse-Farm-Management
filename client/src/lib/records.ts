@@ -1,9 +1,9 @@
-// Farm Records: record types, the API, and an offline outbox so records (with their
-// photos) captured without signal are kept on the device and uploaded later.
+// Farm Records: record types and the API. Records (with their photos) captured without signal go
+// through the app's one offline queue (lib/outbox.ts) and are uploaded later.
 import type { AreaGeometry } from "@shared/geo";
 import { MONTHLY_CHECK_ITEMS, SEASON_MONTHS } from "@shared/dairy-diary";
 import { FEED_TYPES, FENCE_TYPES, HS_INJURY, HS_KINDS, TREATMENT_ROUTES } from "./record-checks";
-import { send as sendJson, sendForm } from "./outbox";
+import { adoptIntoOutbox, newRequestId, send as sendJson, sendForm, type OldQueuedSave, type OutboxItem } from "./outbox";
 
 export type RecordType =
   | "spray" | "fertiliser" | "feed_in" | "feed_out" | "baleage" | "effluent" | "monthly_check"
@@ -378,121 +378,74 @@ export async function updateRecord(id: string, draft: RecordDraft, files: File[]
   return queued ? "queued" : "saved";
 }
 
-function recordForm(draft: RecordDraft, clientId: string, files: File[] | Blob[]): FormData {
-  const form = new FormData();
-  form.append("data", JSON.stringify({ ...draft, clientId }));
-  files.forEach((file, i) => form.append("files", file, (file as File).name ?? `file-${i}`));
-  return form;
+// ===== Records waiting on this device =====
+// New records go through the app's one offline queue (lib/outbox.ts), with their photos and files.
+// Each carries a clientId (its request id), so a retry never makes a second record.
+
+const isRecordSave = (i: Pick<OutboxItem, "method" | "url">) => i.method === "POST" && i.url === "/api/records";
+
+/**
+ * Save a record: straight to the server when online, otherwise kept on this device and sent once
+ * back online. A record the server refuses (bad input) is shown to the person, not kept.
+ */
+export async function saveRecord(draft: RecordDraft, files: File[]): Promise<"saved" | "queued"> {
+  const clientId = newRequestId();
+  try {
+    await sendForm("POST", "/api/records", { data: JSON.stringify({ ...draft, clientId }) },
+      files.map((file, i) => ({ field: "files", file, name: file.name || `file-${i}` })),
+      { label: `Record: ${draft.title}`, requestId: clientId });
+    return "saved";
+  } catch (e: any) {
+    if (e?.queued) return "queued";
+    throw e;
+  }
 }
 
-// ===== OFFLINE OUTBOX =====
-
-interface OutboxItem {
-  clientId: string;
-  draft: RecordDraft;
-  files: { name: string; type: string; blob: Blob }[];
-  createdAt: string;
-  error?: string;
+/** A new record still on this device: what it is, and why it hasn't gone if the server refused it */
+export interface WaitingRecord {
+  id: string; draft: RecordDraft; createdAt: string; fileCount: number; state: OutboxItem["state"]; error?: string;
 }
 
-const DB_NAME = "pulse-records";
-const STORE = "outbox";
-const OUTBOX_EVENT = "pulse:outbox-changed";
-
-function openOutbox(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: "clientId" });
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+/** The new records among what's waiting on this device */
+export function waitingRecords(items: OutboxItem[]): WaitingRecord[] {
+  return items.filter(isRecordSave).flatMap(i => {
+    try {
+      const draft = JSON.parse((i.body as any)?.data) as RecordDraft;
+      return [{ id: i.id, draft, createdAt: i.createdAt, fileCount: i.files?.length ?? 0, state: i.state, error: i.error }];
+    } catch {
+      return [];
+    }
   });
 }
 
-async function outboxRequest<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = await openOutbox();
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(STORE, mode);
-      const req = run(tx.objectStore(STORE));
-      tx.oncomplete = () => resolve(req.result);
-      tx.onerror = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
+// The queue records had before (IndexedDB "pulse-records"), moved into the app's one queue
+interface OldRecordSave { clientId: string; draft: RecordDraft; files: { name: string; type: string; blob: Blob }[]; createdAt: string }
+
+function oldStore<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("pulse-records", 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains("outbox")) req.result.createObjectStore("outbox", { keyPath: "clientId" });
+    };
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction("outbox", mode);
+      const r = run(tx.objectStore("outbox"));
+      tx.oncomplete = () => { resolve(r.result); db.close(); };
+      tx.onerror = () => { reject(tx.error); db.close(); };
+    };
+  });
 }
 
-export async function listOutbox(): Promise<OutboxItem[]> {
-  try {
-    return await outboxRequest("readonly", s => s.getAll() as IDBRequest<OutboxItem[]>);
-  } catch {
-    return [];
-  }
-}
-
-const notifyOutbox = () => window.dispatchEvent(new Event(OUTBOX_EVENT));
-export const onOutboxChange = (cb: () => void) => {
-  window.addEventListener(OUTBOX_EVENT, cb);
-  return () => window.removeEventListener(OUTBOX_EVENT, cb);
-};
-
-/**
- * Save a record: straight to the server when online, otherwise into the outbox.
- * Returns whether it was saved now or queued.
- */
-export async function saveRecord(draft: RecordDraft, files: File[]): Promise<"saved" | "queued"> {
-  const clientId = crypto.randomUUID();
-  if (navigator.onLine) {
-    try {
-      await apiJson("/api/records", { method: "POST", body: recordForm(draft, clientId, files) });
-      return "saved";
-    } catch (error: any) {
-      // A rejected record (bad input) is shown to the user; only connection failures are queued
-      if (error?.status) throw error;
-    }
-  }
-  const item: OutboxItem = {
-    clientId,
-    draft,
-    files: files.map(f => ({ name: f.name, type: f.type, blob: f })),
-    createdAt: new Date().toISOString(),
-  };
-  await outboxRequest("readwrite", s => s.put(item));
-  notifyOutbox();
-  return "queued";
-}
-
-let draining = false;
-
-/**
- * Upload queued records. Each keeps its clientId, so a retry never makes a duplicate.
- */
-export async function drainOutbox(): Promise<number> {
-  if (draining || !navigator.onLine) return 0;
-  draining = true;
-  let sent = 0;
-  try {
-    for (const item of await listOutbox()) {
-      const files = item.files.map(f => new File([f.blob], f.name, { type: f.type }));
-      try {
-        await apiJson("/api/records", { method: "POST", body: recordForm(item.draft, item.clientId, files) });
-        await outboxRequest("readwrite", s => s.delete(item.clientId));
-        sent++;
-      } catch (error: any) {
-        if (!error?.status) break; // still offline; try again later
-        await outboxRequest("readwrite", s => s.put({ ...item, error: error.message }));
-      }
-    }
-  } finally {
-    draining = false;
-    notifyOutbox();
-  }
-  return sent;
-}
-
-export async function discardOutboxItem(clientId: string) {
-  await outboxRequest("readwrite", s => s.delete(clientId));
-  notifyOutbox();
+/** Moves records saved offline by the earlier version of the app into the one queue */
+export async function adoptOldRecords() {
+  const old = (await oldStore<OldRecordSave[]>("readonly", s => s.getAll() as IDBRequest<OldRecordSave[]>)) ?? [];
+  if (!old.length) return;
+  const saves: OldQueuedSave[] = old.map(o => ({
+    id: o.clientId, method: "POST", url: "/api/records", label: `Record: ${o.draft.title}`, createdAt: o.createdAt,
+    body: { data: JSON.stringify({ ...o.draft, clientId: o.clientId }) },
+    files: o.files.map((f, i) => ({ field: "files", name: f.name || `file-${i}`, type: f.type, blob: f.blob })),
+  }));
+  for (const s of await adoptIntoOutbox(saves)) await oldStore("readwrite", st => st.delete(s.id));
 }

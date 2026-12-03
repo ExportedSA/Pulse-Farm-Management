@@ -59,6 +59,7 @@ export function CompleteJobDialog({ job, onOpenChange, onDone }: Props) {
       const result = await sendJobAction({
         kind: "complete",
         jobId: job.id,
+        title: job.title,
         note: note.trim() || undefined,
         latitude: where.state === "found" ? where.lat : null,
         longitude: where.state === "found" ? where.lng : null,

@@ -11,6 +11,7 @@ import { RecordsMap, type MapFeature } from "@/components/records/RecordsMap";
 import { NEW_RECORD_EVENT, openEditRecord } from "@/components/records/RecordFab";
 import { SeasonPanel } from "@/components/records/SeasonPanel";
 import { fetchPaddockMap, PADDOCK_MAP_KEY } from "@/lib/paddock-map";
+import { useOutbox } from "@/lib/outbox";
 import type { MapJob } from "@/components/jobs/JobsMap";
 import {
   RECORD_TYPES,
@@ -19,9 +20,7 @@ import {
   fetchRecords,
   fetchTags,
   deleteRecord,
-  listOutbox,
-  onOutboxChange,
-  discardOutboxItem,
+  waitingRecords,
   type FarmRecord,
   type RecordType,
 } from "@/lib/records";
@@ -129,7 +128,9 @@ export default function RecordsPage() {
   const [layers, setLayers] = useState<string[]>(MAPPED_TYPES.map(t => t.type));
   const [showPaddocks, setShowPaddocks] = useState(true);
   const [showJobs, setShowJobs] = useState(true);
-  const [pending, setPending] = useState<Awaited<ReturnType<typeof listOutbox>>>([]);
+  // New records saved on this device without signal (lib/outbox.ts; the header sends them)
+  const outbox = useOutbox(undefined, false);
+  const pending = waitingRecords(outbox.items);
 
   const current = TABS.find(t => t.key === tab)!;
 
@@ -141,12 +142,6 @@ export default function RecordsPage() {
   useEffect(() => {
     history.replaceState(null, "", tab === "all" ? window.location.pathname : `#${tab}`);
   }, [tab]);
-
-  useEffect(() => {
-    const refresh = () => listOutbox().then(setPending);
-    refresh();
-    return onOutboxChange(refresh);
-  }, []);
 
   const { data: tags = [] } = useQuery({ queryKey: ["/api/tags"], queryFn: fetchTags });
 
@@ -342,18 +337,18 @@ export default function RecordsPage() {
       ) : (
         <section className="space-y-3" aria-live="polite">
           {pendingHere.map(p => (
-            <article key={p.clientId} className="rounded-lg border border-dashed border-amber-400 bg-amber-50 dark:bg-amber-950/40 p-4 flex items-start gap-3">
+            <article key={p.id} className="rounded-lg border border-dashed border-amber-400 bg-amber-50 dark:bg-amber-950/40 p-4 flex items-start gap-3">
               <CloudUpload className="h-5 w-5 text-amber-700 mt-0.5" />
               <div className="flex-1 min-w-0">
                 <p className="font-medium">{p.draft.title}</p>
                 <p className="text-sm text-muted-foreground">
                   {recordTypeDef(p.draft.type).label} · saved on this device {format(new Date(p.createdAt), "d MMM, h:mm a")} ·{" "}
                   {p.error ? <span className="text-red-700">Not accepted: {p.error}</span> : "uploads when you're back online"}
-                  {p.files.length > 0 && <> · <ImageIcon className="inline h-3.5 w-3.5" /> {p.files.length}</>}
+                  {p.fileCount > 0 && <> · <ImageIcon className="inline h-3.5 w-3.5" /> {p.fileCount}</>}
                 </p>
               </div>
               {p.error && (
-                <Button variant="ghost" size="sm" onClick={() => discardOutboxItem(p.clientId)}>Discard</Button>
+                <Button variant="ghost" size="sm" onClick={() => outbox.discard(p.id)}>Discard</Button>
               )}
             </article>
           ))}
