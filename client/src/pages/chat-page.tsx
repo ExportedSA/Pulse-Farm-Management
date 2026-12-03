@@ -627,7 +627,11 @@ export default function ChatPage() {
     try {
       const data = await pulseGet<Channel[]>('/chat/channels');
       setChannels(data);
-      if (data.length > 0 && !activeChannelId) {
+      // /app/chat?channel=<id> (from an asset or machine on the farm map) opens that channel
+      const wanted = new URLSearchParams(window.location.search).get('channel');
+      if (wanted && data.some(c => c.id === wanted)) {
+        setActiveChannelId(wanted);
+      } else if (data.length > 0 && !activeChannelId) {
         setActiveChannelId(data[0].id);
       }
     } catch (err) {

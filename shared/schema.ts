@@ -1434,7 +1434,7 @@ export const tags = pgTable('tags', {
 export type Tag = typeof tags.$inferSelect;
 
 // Kinds of thing a tag or attachment can belong to
-export const TAGGABLE_TYPES = ['record', 'job', 'task', 'animal', 'chat_message', 'attachment', 'docket', 'hazard', 'safety_document'] as const;
+export const TAGGABLE_TYPES = ['record', 'job', 'task', 'animal', 'chat_message', 'attachment', 'docket', 'hazard', 'safety_document', 'map_asset'] as const;
 export type TaggableType = typeof TAGGABLE_TYPES[number];
 
 export const taggings = pgTable('taggings', {
@@ -3326,7 +3326,7 @@ export type InsertComplianceDocument = z.infer<typeof insertComplianceDocumentSc
 // ===== CHAT SYSTEM (Phase 7) =====
 
 // Channel context type enum
-export const channelContextTypeEnum = pgEnum('channel_context_type', ['job', 'animal', 'equipment']);
+export const channelContextTypeEnum = pgEnum('channel_context_type', ['job', 'animal', 'equipment', 'asset']);
 
 // Chat Channels (Direct messages and group chats)
 export const chatChannels = pgTable('chat_channels', {
@@ -4125,6 +4125,9 @@ export const jobs = pgTable('jobs', {
   completionLatitude: numeric('completion_latitude', { precision: 10, scale: 7 }),
   completionLongitude: numeric('completion_longitude', { precision: 10, scale: 7 }),
   completionRecordId: uuid('completion_record_id').references(() => farmRecords.id),
+  // The farm asset (map_features row with an asset type) or machine the job was made from (migration 0042)
+  mapFeatureId: uuid('map_feature_id'),
+  equipmentId: uuid('equipment_id').references(() => equipment.id, { onDelete: 'set null' }),
   overdueNotifiedAt: timestamp('overdue_notified_at'),
   
   // Timestamps
@@ -4299,6 +4302,10 @@ export const equipment = pgTable('equipment', {
   purchaseDate: date('purchase_date'),
   purchasePrice: numeric('purchase_price', { precision: 10, scale: 2 }),
   location: varchar('location', { length: 255 }), // Current location of equipment
+  // Where it is on the farm map, if anyone has put it there (migration 0042)
+  latitude: numeric('latitude', { precision: 10, scale: 7 }),
+  longitude: numeric('longitude', { precision: 10, scale: 7 }),
+  locatedAt: timestamp('located_at'),
   status: equipmentStatusEnum('status').default('operational').notNull(),
   lastServiceDate: date('last_service_date'),
   nextServiceDue: date('next_service_due'),

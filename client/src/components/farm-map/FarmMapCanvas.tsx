@@ -7,8 +7,9 @@ import * as turf from "@turf/turf";
 import { BASEMAPS, LAYER_RECORD_TYPES, forgetGoogleSession, googleSession, googleTileUrl, type MapState, type MapLayer } from "@/lib/farm-map";
 import { DEFAULT_CENTER } from "@/components/records/AreaDrawer";
 import { poiType } from "@shared/safety";
+import { assetType } from "@shared/map-assets";
 
-export type Selection = { type: "paddock" | "feature" | "record" | "exclusion" | "zone" | "job" | "hazard"; id: string };
+export type Selection = { type: "paddock" | "feature" | "record" | "exclusion" | "zone" | "job" | "hazard" | "equipment"; id: string };
 
 // Extra shapes drawn over the map (exclusions, plan zones, gaps, overlaps); selectable when sel is set
 export interface Overlay {
@@ -272,6 +273,23 @@ export function FarmMapCanvas(props: Props) {
     for (const f of state.features) {
       const layer = layerById.get(f.layerId);
       if (!layer || !visible[layer.id] || (editing?.type === "feature" && editing.id === f.id)) continue;
+      // Farm assets: points are icons; water lines, ponds and sheds are drawn in the asset's colour
+      const asset = assetType(f.assetType);
+      if (asset) {
+        const selected = isSelected("feature", f.id);
+        if (f.kind === "point") {
+          const [lng, lat] = (f.geometry as GeoJSON.Point).coordinates;
+          const m = L.marker([lat, lng], { icon: markIcon(asset.mark, asset.colour, { selected }), interactive: false, keyboard: false });
+          if (props.showLabels) m.bindTooltip(esc(f.name || asset.label), { permanent: true, direction: "right", offset: [12, 0], className: "mark-label" });
+          group.addLayer(m);
+        } else {
+          const style: L.PathOptions = { color: selected ? HIGHLIGHT : asset.colour, weight: selected ? 5 : 3, fillColor: asset.colour, fillOpacity: 0.3 };
+          const shape = geometryToLeaflet(f.geometry, style) as L.Path;
+          if (props.showLabels) shape.bindTooltip(esc(f.name || asset.label), { permanent: true, direction: "center", className: "mark-label" });
+          group.addLayer(shape);
+        }
+        continue;
+      }
       if (layer.key === "poi" && f.kind === "point") {
         const t = poiType(f.properties?.poiType);
         const [lng, lat] = (f.geometry as GeoJSON.Point).coordinates;
@@ -307,7 +325,9 @@ export function FarmMapCanvas(props: Props) {
         else if (f.kind === "circle") hit = turf.distance(pt, turf.point(g.coordinates), { units: "meters" }) <= (f.radiusM ?? 0);
         else if (f.kind === "line") hit = turf.pointToLineDistance(pt, g.type === "LineString" ? turf.lineString(g.coordinates) : turf.multiLineString(g.coordinates) as any, { units: "meters" }) <= tol;
         else hit = turf.booleanPointInPolygon(pt, g);
-        if (hit) hits.push({ sel: { type: "feature", id: f.id }, label: `${f.name || f.kind} · ${layerById.get(f.layerId)?.name ?? ""}`, rank: f.kind === "point" ? 0 : f.kind === "line" ? 1 : 2 });
+        const asset = assetType(f.assetType);
+        const label = asset ? `${asset.label}${f.name && f.name !== asset.label ? `: ${f.name}` : ""}` : `${f.name || f.kind} · ${layerById.get(f.layerId)?.name ?? ""}`;
+        if (hit) hits.push({ sel: { type: "feature", id: f.id }, label, rank: f.kind === "point" ? 0 : f.kind === "line" ? 1 : 2 });
       }
       for (const [layerKey, types] of Object.entries(LAYER_RECORD_TYPES)) {
         const layer = p.state.layers.find(l => l.key === layerKey);

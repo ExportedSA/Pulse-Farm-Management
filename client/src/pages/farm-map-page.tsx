@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as turf from "@turf/turf";
 import {
   AlertTriangle, ArrowDown, ArrowUp, Circle as CircleIcon, CloudOff, Download, Eye, EyeOff, Layers, Lock, MapPin, Merge, Minus, Pencil, Plus,
-  Redo2, Ruler, Save, Scissors, Search, Spline, Square, Tag, Trash2, Undo2, Unlock, Upload, X,
+  Redo2, Ruler, Save, Scissors, Search, Spline, Square, Tag, Tractor, Trash2, Undo2, Unlock, Upload, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -36,6 +36,8 @@ import { HazardForm, HazardPanel, HazardsSection, hazardOverlays } from "@/compo
 import { POI_TYPES, poiType, safety } from "@/lib/safety";
 import { ACTIVITY_LABELS, WORK_ACTIVITIES, jobsApi, type Activity, type Job, type JobSummary } from "@/lib/jobs";
 import { isView, lastViewKey, startView, type View } from "@/components/farm-map/startView";
+import { AssetMenu, AssetPanel, EquipmentPanel, MachinePicker, equipmentOverlays } from "@/components/farm-map/AssetPanels";
+import { ASSET_TYPES, assetType as assetTypeOf } from "@shared/map-assets";
 
 const DRAFT_KEY = "pulse-farm-map-draft";
 const JOB_DRAFT_KEY = "pulse-farm-map-job-draft";
@@ -43,7 +45,10 @@ const PREFS_KEY = "pulse-farm-map-prefs";
 
 // forPaddockId: the outline for a paddock that has none yet
 // layerKey: the layer the drawing tool was opened for (farm boundary, fence lines)
-type Pending = Drawn & { target: "paddock" | "feature" | "hazard"; forPaddockId?: string; layerKey?: string };
+type Pending = Drawn & { target: "paddock" | "feature" | "hazard"; forPaddockId?: string; layerKey?: string; assetType?: string };
+type DrawTarget = "paddock" | "feature" | "exclusion" | "zone" | "job" | "run" | "hazard" | "equipment";
+// The shape each kind of asset starts with (a trough is a point, a water line a line)
+const ASSET_SHAPE: Record<string, DrawShape> = { point: "Marker", line: "Line", polygon: "Polygon" };
 interface EditSession { target: Selection; original: GeoJSON.Geometry; originalRadius: number | null; history: { g: GeoJSON.Geometry; r: number | null }[]; index: number }
 type SaveState = "saved" | "unsaved" | "saving" | "offline";
 
@@ -105,7 +110,11 @@ export default function FarmMapPage() {
   const [saveState, setSaveState] = useState<SaveState>(navigator.onLine ? "saved" : "offline");
   const [search, setSearch] = useState("");
   const [panel, setPanel] = useState<"left" | "right" | null>(null);
-  const [drawTarget, setDrawTarget] = useState<"paddock" | "feature" | "exclusion" | "zone" | "job" | "run" | "hazard">("paddock");
+  const [drawTarget, setDrawTarget] = useState<DrawTarget>("paddock");
+  // Farm assets (build guide M1): the kind being drawn, and choosing a machine to put on the map
+  const [drawAsset, setDrawAsset] = useState<string | null>(null);
+  const [pickMachine, setPickMachine] = useState(false);
+  const [placingName, setPlacingName] = useState<string | null>(null);
   // Exclusions and rate plans
   const [exclusionStart, setExclusionStart] = useState(false);
   const [exclusionDraft, setExclusionDraft] = useState<ExclusionDraft | null>(null);
@@ -173,7 +182,7 @@ export default function FarmMapPage() {
   // Exclusions (on their layer), the open plan's zones, gaps and overlaps, and the exclusion being set up
   const overlays = useMemo<Overlay[]>(() => {
     if (!state) return [];
-    const out = [...hazardOverlays(state), ...exclusionOverlays(state), ...planOverlays(openPlan), ...(jobDraft ? [] : jobOverlays(jobs, state.layers)), ...restrictionOverlays(jobs, state.layers), ...footprintOverlays(openJob), ...runPreview(jobDraft),
+    const out = [...hazardOverlays(state), ...equipmentOverlays(state, state.layers), ...exclusionOverlays(state), ...planOverlays(openPlan), ...(jobDraft ? [] : jobOverlays(jobs, state.layers)), ...restrictionOverlays(jobs, state.layers), ...footprintOverlays(openJob), ...runPreview(jobDraft),
       ...(openJob?.gps ? [{ key: "gps", geometry: openJob.gps.geometry, rank: 7, label: "GPS evidence", style: { color: "#111111", weight: 3, fillColor: "#111111", fillOpacity: 0.15 } }] : [])];
     for (const l of jobDraft?.lines ?? []) {
       const g = l.geometry ?? state.paddocks.find(p => p.id === l.pastureId)?.geometry;
@@ -265,6 +274,7 @@ export default function FarmMapPage() {
     setPreview(null);
     setNewPlan(false);
     setJobDraft(null);
+    setPickMachine(false);
   };
   const lineFor = (pastureId: string) => ({ key: crypto.randomUUID(), pastureId, rateUnit: "kg/ha" });
   const startJob = (d: JobDraft) => {
@@ -279,7 +289,9 @@ export default function FarmMapPage() {
   };
 
   const [drawLayerKey, setDrawLayerKey] = useState<string | undefined>();
-  const startDraw = (target: "paddock" | "feature" | "exclusion" | "zone" | "job" | "run" | "hazard", shape: DrawShape, forPaddockId?: string, layerKey?: string) => {
+  const startDraw = (target: DrawTarget, shape: DrawShape, forPaddockId?: string, layerKey?: string) => {
+    if (target === "equipment" && !canReportHazard) return toast.error("Only the farm's staff can move machines on the map");
+    if (target === "equipment") { cancelAll(); setDrawTarget(target); setDrawFor(forPaddockId ?? null); setDrawLayerKey(undefined); setMode({ kind: "draw", shape: "Marker" }); setPanel("right"); return; }
     if (target === "hazard" ? !canReportHazard : !canEdit && target !== "job" && target !== "run") return toast.error("Only owners and managers can change the farm map");
     if (target === "paddock" && paddocksLocked) return toast.error("The paddocks layer is locked. Unlock it in Layers first.");
     if (target !== "zone" && target !== "job" && target !== "run") cancelAll(); else { setMode({ kind: "view" }); setPending(null); setEdit(null); }
@@ -292,8 +304,27 @@ export default function FarmMapPage() {
     setPanel("right");
   };
 
+  const startAsset = (type: string) => {
+    const t = assetTypeOf(type);
+    if (!t) return;
+    startDraw("feature", ASSET_SHAPE[t.shapes[0]], undefined, "assets");
+    setDrawAsset(type);
+  };
+
   const onDrawn = useCallback(async (shape: Drawn) => {
     setMode({ kind: "view" });
+    if (drawTarget === "equipment") {
+      // Putting a machine where it is
+      const id = drawFor;
+      if (!id || shape.geometry.type !== "Point") return;
+      const [lng, lat] = shape.geometry.coordinates;
+      const ok = await run(() => farmMap.placeMachine(id, { lat, lng }), "Machine put on the map");
+      if (ok !== undefined) {
+        queryClient.invalidateQueries({ queryKey: ["/api/farm-map/equipment"] });
+        setSelection({ type: "equipment", id });
+      }
+      return;
+    }
     if (drawTarget === "run") {
       setMode({ kind: "pick" });
       if (shape.geometry.type !== "LineString") return toast.error("Draw the run as a line");
@@ -333,8 +364,9 @@ export default function FarmMapPage() {
       return;
     }
     const target = shape.kind === "polygon" && (drawTarget === "paddock" || drawTarget === "feature") ? drawTarget : "feature";
-    setPending({ ...shape, target, forPaddockId: target === "paddock" ? drawFor ?? undefined : undefined, layerKey: target === "feature" ? drawLayerKey : undefined });
-  }, [drawTarget, drawFor, drawLayerKey, planId, openPlan, state]); // eslint-disable-line react-hooks/exhaustive-deps
+    setPending({ ...shape, target, forPaddockId: target === "paddock" ? drawFor ?? undefined : undefined, layerKey: target === "feature" ? drawLayerKey : undefined,
+      assetType: target === "feature" && drawLayerKey === "assets" ? drawAsset ?? undefined : undefined });
+  }, [drawTarget, drawFor, drawLayerKey, drawAsset, planId, openPlan, state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const startEdit = (target: Selection) => {
     if (!state || !canEdit) return;
@@ -572,10 +604,14 @@ export default function FarmMapPage() {
                 <Button size="sm" variant={mode.kind === "draw" && drawLayerKey === "fences" ? "default" : "ghost"} onClick={() => startDraw("feature", "Line", undefined, "fences")} title="Draw a fence line"><Spline className="h-4 w-4 mr-1" />Fence</Button>
                 <ToolMenu disabled={!canEdit} active={mode.kind === "draw" && drawTarget === "feature" && drawLayerKey !== "poi"} onPick={shape => startDraw("feature", shape)} />
                 <Button size="sm" variant={mode.kind === "draw" && drawLayerKey === "poi" ? "default" : "ghost"} onClick={() => startDraw("feature", "Marker", undefined, "poi")} title="Mark a point of interest: first aid kit, assembly point, fuel store…"><MapPin className="h-4 w-4 mr-1" />Point of interest</Button>
+                <AssetMenu disabled={!canEdit} active={mode.kind === "draw" && drawLayerKey === "assets"} onPick={startAsset} />
               </>
             )}
             {canReportHazard && (
               <ToolMenu label="Hazard" icon={AlertTriangle} disabled={false} active={mode.kind === "draw" && drawTarget === "hazard"} onPick={shape => startDraw("hazard", shape)} />
+            )}
+            {canReportHazard && (
+              <Button size="sm" variant={pickMachine || (mode.kind === "draw" && drawTarget === "equipment") ? "default" : "ghost"} onClick={() => { cancelAll(); setSelection(null); setPickMachine(true); setPanel("right"); }} title="Put a tractor or other machine on the map"><Tractor className="h-4 w-4 mr-1" />Machine</Button>
             )}
             <Button size="sm" variant={showLabels ? "secondary" : "ghost"} onClick={() => setShowLabels(v => !v)} aria-pressed={showLabels} title="Show names on points of interest and hazards"><Tag className="h-4 w-4 mr-1" />Labels</Button>
             <Button size="sm" variant={mode.kind === "measure" ? "default" : "ghost"} onClick={() => { if (mode.kind === "measure") { setMode({ kind: "view" }); setMeasure(null); } else { cancelAll(); setMode({ kind: "measure" }); setPanel("right"); } }} title="Measure distance and area">
@@ -602,6 +638,8 @@ export default function FarmMapPage() {
                 : mode.kind === "draw" && drawTarget === "zone" ? "Draw the zone. Corners snap to the paddock edge and other zones. Tap the first corner to finish."
                 : mode.kind === "split" ? "Draw a line across the paddock, from outside one edge to outside the other. Tap the last point again to finish."
                 : mode.kind === "draw" && drawTarget === "hazard" ? (mode.shape === "Marker" ? "Tap where the hazard is." : mode.shape === "Line" ? "Tap along the hazard, e.g. a power line or bank. Tap the last point again to finish." : mode.shape === "Circle" ? "Tap the centre of the hazard, then drag out how far around it to keep clear." : "Tap each corner of the hazard area. Tap the first corner to close it.")
+                : mode.kind === "draw" && drawTarget === "equipment" ? `Tap where ${state?.equipment?.find(e => e.id === drawFor)?.name ?? placingName ?? "the machine"} is.`
+                : drawLayerKey === "assets" && drawAsset ? (mode.shape === "Marker" ? `Tap where the ${assetTypeOf(drawAsset)?.label.toLowerCase()} is.` : mode.shape === "Line" ? `Tap along the ${assetTypeOf(drawAsset)?.label.toLowerCase()}. Tap the last point again to finish.` : `Tap each corner of the ${assetTypeOf(drawAsset)?.label.toLowerCase()}. Tap the first corner to close it.`)
                 : mode.shape === "Marker" && drawLayerKey === "poi" ? "Tap where it is."
                 : mode.shape === "Polygon" && drawLayerKey === "boundary" ? "Tap each corner of the farm boundary. Tap the first corner to close it. Corners snap to paddock edges."
                 : mode.shape === "Polygon" ? "Tap each corner. Tap the first corner to close the shape. Corners snap to nearby paddocks."
@@ -622,10 +660,12 @@ export default function FarmMapPage() {
         {/* Right panel: what's selected, being drawn, edited or measured */}
         <aside className={cn("bg-background border-l overflow-y-auto z-[600] p-3 space-y-3",
           "absolute inset-x-0 bottom-0 max-h-[55%] border-t md:static md:max-h-none md:border-t-0",
-          panel === "right" || pending || edit || mode.kind !== "view" || exclusionStart || exclusionDraft || planId || newPlan || jobDraft || jobId ? "block" : "hidden md:block")}>
+          panel === "right" || pending || edit || pickMachine || mode.kind !== "view" || exclusionStart || exclusionDraft || planId || newPlan || jobDraft || jobId ? "block" : "hidden md:block")}>
           <button className="md:hidden absolute right-2 top-2" onClick={() => setPanel(null)} aria-label="Close panel"><X className="h-4 w-4" /></button>
 
-          {pending?.target === "hazard" ? (
+          {pickMachine ? (
+            <MachinePicker onCancel={() => setPickMachine(false)} onPick={(id, name) => { setPlacingName(name); startDraw("equipment", "Marker", id); }} />
+          ) : pending?.target === "hazard" ? (
             <HazardForm pending={pending} onDiscard={() => setPending(null)} onSaved={id => { setPending(null); setSelection({ type: "hazard", id }); }} />
           ) : pending ? (
             <PendingForm
@@ -634,8 +674,14 @@ export default function FarmMapPage() {
               onSave={async (input) => {
                 const ok = pending.target === "paddock" && pending.kind === "polygon"
                   ? await run(() => farmMap.createPaddock({ name: input.name, paddockNumber: input.paddockNumber, geometry: pending.geometry }), `${input.name} saved`)
-                  : await run(() => farmMap.createFeature({ layerId: input.layerId!, kind: pending.kind, name: input.name || null, notes: input.notes || null, geometry: pending.geometry, radiusM: pending.radiusM ?? null, properties: input.properties }), "Saved to the map");
-                if (ok) setPending(null);
+                  : input.assetType
+                    ? await run(() => farmMap.createAsset({ assetType: input.assetType!, kind: pending.kind as "point" | "line" | "polygon", name: input.name || null, notes: input.notes || null, geometry: pending.geometry }), `${assetTypeOf(input.assetType)?.label ?? "Asset"} added to the map`)
+                    : await run(() => farmMap.createFeature({ layerId: input.layerId!, kind: pending.kind, name: input.name || null, notes: input.notes || null, geometry: pending.geometry, radiusM: pending.radiusM ?? null, properties: input.properties }), "Saved to the map");
+                if (ok) {
+                  setPending(null);
+                  // Open the new asset, ready for photos and jobs
+                  if (input.assetType) setSelection({ type: "feature", id: (ok as { id: string }).id });
+                }
               }}
             />
           ) : edit ? (
@@ -738,6 +784,18 @@ export default function FarmMapPage() {
               onEditShape={() => startEdit({ type: "hazard", id: selectedHazard.id })}
               onPlace={() => startDraw("hazard", "Marker", selectedHazard.id)}
               onClosed={() => setSelection(null)} />
+          ) : selection?.type === "equipment" ? (
+            <EquipmentPanel key={selection.id} id={selection.id} canMove={canReportHazard} canJob={canCreate}
+              onMove={() => startDraw("equipment", "Marker", selection.id)} onClose={() => setSelection(null)} />
+          ) : selectedFeature?.assetType ? (
+            <AssetPanel key={selectedFeature.id} id={selectedFeature.id} canPhoto={canReportHazard} canJob={canCreate}>
+              {canEdit && (
+                <details className="border-t pt-3">
+                  <summary className="cursor-pointer text-sm font-semibold">Name, notes and where it is</summary>
+                  <div className="pt-3"><FeaturePanel feature={selectedFeature} layers={layers} canEdit={canEdit} onEdit={() => startEdit({ type: "feature", id: selectedFeature.id })} run={run} onDeleted={() => setSelection(null)} /></div>
+                </details>
+              )}
+            </AssetPanel>
           ) : selectedFeature ? (
             <FeaturePanel feature={selectedFeature} layers={layers} canEdit={canEdit} onEdit={() => startEdit({ type: "feature", id: selectedFeature.id })} run={run} onDeleted={() => setSelection(null)} />
           ) : selectedRecord ? (
@@ -883,7 +941,7 @@ function EditMeasure({ geometry, radius }: { geometry: GeoJSON.Geometry; radius:
 
 function PendingForm({ pending, layers, canEdit, onSave, onDiscard }: {
   pending: Pending; layers: MapLayer[]; canEdit: boolean;
-  onSave: (v: { name: string; paddockNumber: number | null; layerId?: string; notes?: string; properties?: Record<string, unknown> }) => void; onDiscard: () => void;
+  onSave: (v: { name: string; paddockNumber: number | null; layerId?: string; notes?: string; properties?: Record<string, unknown>; assetType?: string }) => void; onDiscard: () => void;
 }) {
   const asPaddock = pending.target === "paddock" && pending.kind === "polygon";
   const usable = layers.filter(l => !["paddocks", "exclusions", "variable_rate", "restrictions", "hazards"].includes(l.key) && !l.locked);
@@ -894,6 +952,9 @@ function PendingForm({ pending, layers, canEdit, onSave, onDiscard }: {
   const [fenceType, setFenceType] = useState(FENCE_TYPES[0]);
   const [wires, setWires] = useState("");
   const [poi, setPoi] = useState<string>(POI_TYPES[0].key);
+  // Assets: the kinds that can be drawn with this shape
+  const assetChoices = ASSET_TYPES.filter(t => (t.shapes as readonly string[]).includes(pending.kind));
+  const [asset, setAsset] = useState<string>(() => pending.assetType ?? assetChoices[0]?.key ?? "");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const target = pending.forPaddockId;
@@ -916,6 +977,11 @@ function PendingForm({ pending, layers, canEdit, onSave, onDiscard }: {
         }
         if (asPaddock && !name.trim()) { toast.error("Give the paddock a name"); return; }
         if (!asPaddock && !layerId) { toast.error("Choose a layer"); return; }
+        if (layerKey === "assets") {
+          if (!asset) { toast.error(`A ${pending.kind} can't be an asset. Draw it as a point, line or area.`); return; }
+          await onSave({ name: name.trim(), paddockNumber: null, layerId, notes, assetType: asset });
+          return;
+        }
         await onSave({
           // A point of interest left unnamed is called what it is ("First aid kit")
           name: layerKey === "poi" && !name.trim() ? poiType(poi).label : name.trim(),
@@ -928,7 +994,7 @@ function PendingForm({ pending, layers, canEdit, onSave, onDiscard }: {
         setSaving(false);
       }
     }}>
-      <h2 className="font-semibold">{asPaddock ? (target ? "Outline for this paddock" : "New paddock") : `New ${pending.kind}`}</h2>
+      <h2 className="font-semibold">{asPaddock ? (target ? "Outline for this paddock" : "New paddock") : layerKey === "assets" && asset ? `New ${assetTypeOf(asset)?.label.toLowerCase()}` : `New ${pending.kind}`}</h2>
       <p className="text-sm tabular-nums">{area != null ? `${area.toFixed(3)} ha` : length != null ? fmtM(length) : ""}{pending.kind === "circle" ? ` · ${Math.round(pending.radiusM ?? 0)} m radius` : ""}</p>
       {asPaddock && !target ? (
         <>
@@ -944,6 +1010,14 @@ function PendingForm({ pending, layers, canEdit, onSave, onDiscard }: {
             </select>
           </div>
           <div className="space-y-1"><Label htmlFor="ft-name">Name</Label><Input id="ft-name" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Bore 2, Race to shed" /></div>
+          {layerKey === "assets" && (
+            <div className="space-y-1">
+              <Label htmlFor="ft-asset">What is it?</Label>
+              <select id="ft-asset" className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={asset} onChange={e => setAsset(e.target.value)}>
+                {assetChoices.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
+              </select>
+            </div>
+          )}
           {layerKey === "poi" && (
             <div className="space-y-1">
               <Label htmlFor="ft-poi">What is it?</Label>

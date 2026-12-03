@@ -151,6 +151,38 @@ export async function getOrCreateEquipmentChannel(
 }
 
 /**
+ * Create or get the chat channel for a farm asset on the map (a trough, gate, bore, ...)
+ */
+export async function getOrCreateAssetChannel(
+  assetId: string,
+  channelName: string,
+  farmId: string,
+  createdById?: string
+): Promise<ChatChannel> {
+  const [existingChannel] = await db
+    .select()
+    .from(chatChannels)
+    .where(and(eq(chatChannels.contextType, 'asset'), eq(chatChannels.contextId, assetId), eq(chatChannels.farmId, farmId)))
+    .limit(1);
+  if (existingChannel) return existingChannel;
+
+  const [newChannel] = await db
+    .insert(chatChannels)
+    .values({
+      farmId,
+      name: channelName,
+      type: 'context',
+      contextType: 'asset',
+      contextId: assetId,
+      createdBy: createdById ?? await getFarmOwnerId(farmId),
+      isActive: true,
+    })
+    .returning();
+  await addFarmStaffToChannel(newChannel.id, farmId);
+  return newChannel;
+}
+
+/**
  * Add all active farm staff to a channel
  */
 async function addFarmStaffToChannel(channelId: string, farmId: string): Promise<void> {
