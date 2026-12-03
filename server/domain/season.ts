@@ -23,7 +23,7 @@ export function seasonRange(season: string): { from: Date; to: Date } {
   return { from: new Date(start, 5, 1), to: new Date(start + 1, 5, 1) };
 }
 
-const num = (v: unknown): number | undefined => {
+export const num = (v: unknown): number | undefined => {
   if (v === '' || v === null || v === undefined) return undefined;
   const n = Number(v);
   return Number.isFinite(n) ? n : undefined;
@@ -39,7 +39,7 @@ const toTonnes = (amount: number | undefined, unit: unknown): number | undefined
 /**
  * Hectares a record covers: its drawn area, else the sum of its paddocks
  */
-function recordHectares(record: FarmRecord, paddockHa: Map<string, number>): number | undefined {
+export function recordHectares(record: FarmRecord, paddockHa: Map<string, number>): number | undefined {
   if (record.areaHa != null) return Number(record.areaHa);
   // The paddock areas saved with the record win over today's (boundaries may have changed since)
   const total = record.pastureIds.reduce((sum, id) => sum + (record.paddockSnapshot?.[id]?.areaHa ?? paddockHa.get(id) ?? 0), 0);
@@ -49,7 +49,7 @@ function recordHectares(record: FarmRecord, paddockHa: Map<string, number>): num
 /**
  * Kilograms of product applied: an explicit amount, else rate × area
  */
-function productKg(record: FarmRecord, hectares: number | undefined): number | undefined {
+export function productKg(record: FarmRecord, hectares: number | undefined): number | undefined {
   const d = record.details ?? {};
   const amount = num(d.amountApplied);
   if (amount !== undefined) return d.amountUnit === 't' ? amount * 1000 : amount;

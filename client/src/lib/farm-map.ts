@@ -1,5 +1,5 @@
 // Farm map: data from /api/farm-map, basemaps, and reading/writing KML, KMZ and GeoJSON files
-import { gpx as gpxToGeoJSON, kml as kmlToGeoJSON } from "@tmcw/togeojson";
+import { parseMapFile, type ImportItem, type MapFile } from "./map-import";
 import JSZip from "jszip";
 
 export interface LayerStyle { color: string; fillColor: string; fillOpacity: number; weight: number; dashArray: string | null }
@@ -100,6 +100,55 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 const send = <T,>(method: string, url: string, body?: unknown) =>
   api<T>(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 
+// Fence and capital works planner (build guide M3)
+export type WorksKind = "fence" | "race" | "water_line";
+export const WORKS_KINDS: { key: WorksKind; label: string; colour: string }[] = [
+  { key: "fence", label: "Fence", colour: "#ff922b" },
+  { key: "race", label: "Race", colour: "#fab005" },
+  { key: "water_line", label: "Water line", colour: "#339af0" },
+];
+export interface CapitalWorks {
+  id: string; kind: WorksKind; name: string | null; lengthM: number; ratePerM: number | null; cost: number | null; fenceType: string | null;
+  splitsPastureId: string | null; splitsPastureName: string | null; newPaddockName: string | null;
+  jobId: string | null; jobTitle: string | null; jobStatus: string | null; featureId: string | null;
+  status: "planned" | "scheduled" | "done" | "cancelled";
+  result: { split?: { kept: { id: string; areaHa: number }; created: { id: string; name: string; areaHa: number } }; splitError?: string; mapError?: string } | null;
+  notes: string | null; createdAt: string; completedAt: string | null; geometry: GeoJSON.LineString;
+}
+export interface WorksPreview {
+  lengthM: number; ratePerM: number | null; cost: number | null; crosses: { id: string; name: string }[];
+  split: { pastureId: string; pastureName: string; kept: { geometry: GeoJSON.Geometry; areaHa: number }; created: { geometry: GeoJSON.Geometry; areaHa: number } } | null;
+  splitError: string | null;
+}
+export interface WorksInput {
+  kind: WorksKind; name?: string | null; geometry: GeoJSON.LineString; ratePerM?: number | null; fenceType?: string | null;
+  splitsPastureId?: string | null; newPaddockName?: string | null; notes?: string | null;
+}
+export const WORKS_KEY = ["/api/farm-map/works"];
+export const worksApi = {
+  list: () => api<CapitalWorks[]>("/api/farm-map/works"),
+  get: (id: string) => api<CapitalWorks>(`/api/farm-map/works/${id}`),
+  preview: (b: { kind: WorksKind; geometry: GeoJSON.LineString; ratePerM?: number | null; splitsPastureId?: string | null }) => send<WorksPreview>("POST", "/api/farm-map/works/preview", b),
+  create: (b: WorksInput) => send<CapitalWorks>("POST", "/api/farm-map/works", b),
+  update: (id: string, b: Partial<Omit<WorksInput, "kind">>) => send<CapitalWorks>("PATCH", `/api/farm-map/works/${id}`, b),
+  cancel: (id: string) => send<{ ok: true }>("DELETE", `/api/farm-map/works/${id}`),
+  makeJob: (id: string, dueDate?: string | null) => send<{ jobId: string; works: CapitalWorks }>("POST", `/api/farm-map/works/${id}/job`, { dueDate: dueDate || null }),
+  retrySplit: (id: string) => send<CapitalWorks>("POST", `/api/farm-map/works/${id}/split`, {}),
+  // Marking the works' job done on the Jobs board is what builds it on the map
+  completeJob: (jobId: string, note?: string) => send<unknown>("POST", `/api/jobs/${jobId}/complete`, { note: note || null }),
+};
+
+// The map as a dashboard (build guide M4): paddocks coloured by a value from the farm's records
+export type DashboardLayer = "cover" | "grazed" | "nitrogen" | "restrictions" | "soil";
+export interface DashboardResult {
+  layer: DashboardLayer; dataDate: string | null; workedOutAt: string; season?: string; syntheticNCap?: number; notes: string[];
+  values: { pastureId: string; value: number | null; state?: string; date: string | null; detail: string }[];
+}
+export const dashboardApi = {
+  layer: (layer: DashboardLayer, season?: string) =>
+    api<DashboardResult>(`/api/farm-map/dashboard/${layer}${season ? `?season=${encodeURIComponent(season)}` : ""}`),
+};
+
 export const farmMap = {
   state: () => api<MapState>("/api/farm-map"),
   createAsset: (b: { assetType: string; kind: "point" | "line" | "polygon"; name?: string | null; notes?: string | null; geometry: GeoJSON.Geometry }) => send<{ id: string }>("POST", "/api/farm-map/assets", b),
@@ -132,7 +181,7 @@ export const farmMap = {
   deleteLayer: (id: string) => send("DELETE", `/api/farm-map/layers/${id}`),
   saveView: (b: Omit<MapView, "id" | "createdAt">) => send<{ id: string }>("POST", "/api/farm-map/views", b),
   deleteView: (id: string) => send("DELETE", `/api/farm-map/views/${id}`),
-  importShapes: (b: { as: "paddocks" | "layer"; layerId?: string; items: ImportItem[] }) => send<{ created: number; skipped: { name: string | null; reason: string }[] }>("POST", "/api/farm-map/import", b),
+  importShapes: (b: { as: "paddocks" | "layer"; layerId?: string; items: ImportItem[] }) => send<{ created: number; updated: number; skipped: { name: string | null; reason: string }[]; saved: { index: number; id: string; name: string | null; areaHa: number | null; outlineFor: boolean }[] }>("POST", "/api/farm-map/import", b),
   exportGeoJSON: (opts?: { layers?: string[]; paddocks?: boolean; exclusions?: boolean }) => {
     const q = new URLSearchParams();
     if (opts?.layers) q.set("layers", opts.layers.join(","));
@@ -243,60 +292,14 @@ export { FENCE_TYPES } from "./record-checks";
 
 // ===== Files: KML, KMZ, GeoJSON =====
 
-export interface ImportItem { geometry: GeoJSON.Geometry; name?: string | null; paddockNumber?: number | null }
-
-function flatten(features: GeoJSON.Feature[]): ImportItem[] {
-  const items: ImportItem[] = [];
-  const add = (geometry: GeoJSON.Geometry | null, props: Record<string, any>) => {
-    if (!geometry) return;
-    if (geometry.type === "GeometryCollection") {
-      geometry.geometries.forEach(g => add(g, props));
-      return;
-    }
-    const name = props.name ?? props.Name ?? props.NAME ?? props.title ?? props.paddock ?? props.Paddock ?? null;
-    const num = props.paddockNumber ?? props.number ?? props.Number ?? props.paddock_no ?? null;
-    items.push({
-      geometry: dropHeights(geometry),
-      name: name != null ? String(name).trim().slice(0, 200) || null : null,
-      paddockNumber: num != null && Number.isInteger(Number(num)) ? Number(num) : null,
-    });
-  };
-  features.forEach(f => add(f.geometry, f.properties ?? {}));
-  return items;
-}
-
-// KML coordinates often carry a height; the farm map is 2D
-function dropHeights(g: GeoJSON.Geometry): GeoJSON.Geometry {
-  const strip = (c: any): any => (typeof c[0] === "number" ? [c[0], c[1]] : c.map(strip));
-  return g.type === "GeometryCollection" ? g : ({ ...g, coordinates: strip((g as any).coordinates) } as GeoJSON.Geometry);
-}
+export type { ImportItem, MapFile } from "./map-import";
+export { applyFields, matchPaddocks } from "./map-import";
 
 /**
- * Read a .kml, .kmz, .geojson or .json file into shapes with names
+ * Read a .kml, .kmz, zipped shapefile, .gpx or .geojson file into shapes with names (lib/map-import.ts)
  */
-export async function readMapFile(file: File): Promise<ImportItem[]> {
-  const name = file.name.toLowerCase();
-  let collection: GeoJSON.FeatureCollection;
-  if (name.endsWith(".kmz")) {
-    const zip = await JSZip.loadAsync(await file.arrayBuffer());
-    const entry = Object.values(zip.files).find(f => !f.dir && f.name.toLowerCase().endsWith(".kml"));
-    if (!entry) throw new Error("That KMZ file has no KML map inside it");
-    collection = kmlToGeoJSON(new DOMParser().parseFromString(await entry.async("text"), "text/xml")) as GeoJSON.FeatureCollection;
-  } else if (name.endsWith(".kml")) {
-    collection = kmlToGeoJSON(new DOMParser().parseFromString(await file.text(), "text/xml")) as GeoJSON.FeatureCollection;
-  } else if (name.endsWith(".gpx")) {
-    collection = gpxToGeoJSON(new DOMParser().parseFromString(await file.text(), "text/xml")) as GeoJSON.FeatureCollection;
-  } else if (name.endsWith(".geojson") || name.endsWith(".json")) {
-    const data = JSON.parse(await file.text());
-    collection = data.type === "FeatureCollection" ? data
-      : data.type === "Feature" ? { type: "FeatureCollection", features: [data] }
-      : { type: "FeatureCollection", features: [{ type: "Feature", geometry: data, properties: {} }] };
-  } else {
-    throw new Error("Choose a .kml, .kmz, .gpx or .geojson file");
-  }
-  const items = flatten(collection.features ?? []);
-  if (items.length === 0) throw new Error("No shapes found in that file");
-  return items;
+export async function readMapFile(file: File): Promise<MapFile> {
+  return parseMapFile(file.name, await file.arrayBuffer(), t => new DOMParser().parseFromString(t, "text/xml"));
 }
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]!));

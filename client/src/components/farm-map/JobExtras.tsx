@@ -41,7 +41,7 @@ function GpsEvidence({ job, canImport, canRemove, onSaved }: { job: Job; canImpo
   const load = async (file: File) => {
     setBusy(true);
     try {
-      const items = await readMapFile(file);
+      const { items } = await readMapFile(file);
       const j = await jobsApi.setGps(job.id, { geometries: items.map(i => i.geometry), source: file.name });
       onSaved(j);
       toast.success("GPS evidence added");
