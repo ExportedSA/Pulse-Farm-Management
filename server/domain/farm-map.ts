@@ -275,6 +275,26 @@ export async function archivePaddock(farmId: string, userId: string, id: string)
 }
 
 /**
+ * The two pieces a line would cut a paddock's current outline into, largest first (the larger
+ * stays with the paddock). Nothing is saved; used by the split itself and by its preview.
+ */
+export async function splitParts(tx: any, pastureId: string, line: Geo): Promise<{ geometry: Geo; ha: number }[]> {
+  if (line?.type !== 'LineString') throw new MapError('Draw a line across the paddock to split it');
+  const pieces = rowsOf(await tx.execute(sql`
+    WITH cur AS (SELECT geom::geometry AS g FROM paddock_boundaries WHERE pasture_id = ${pastureId} AND valid_to IS NULL),
+         parts AS (SELECT (ST_Dump(ST_Split(cur.g, ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(line)}), 4326)))).geom AS g FROM cur)
+    SELECT ST_AsGeoJSON(g, 7)::json AS geometry, ST_Area(g::geography) / 10000 AS ha FROM parts
+    WHERE ST_Area(g::geography) > 1 ORDER BY ST_Area(g::geography) DESC`));
+  if (pieces.length === 0) throw new MapError('This paddock has no boundary to split');
+  if (pieces.length !== 2) {
+    throw new MapError(pieces.length < 2
+      ? 'The line has to cross the paddock from one edge to the other'
+      : `That line cuts the paddock into ${pieces.length} pieces. Draw one line that splits it in two.`);
+  }
+  return pieces.map(x => ({ geometry: x.geometry, ha: Number(x.ha) }));
+}
+
+/**
  * Split a paddock with a line drawn across it. The bigger piece keeps the paddock;
  * the other becomes a new paddock.
  */
@@ -282,18 +302,7 @@ export async function splitPaddock(farmId: string, userId: string, id: string, l
   return db.transaction(async tx => {
     if (await paddocksLocked(tx, farmId)) throw new MapError('The paddocks layer is locked. Unlock it to change paddocks.', 409);
     const p = await farmPaddock(tx, farmId, id);
-    if (line?.type !== 'LineString') throw new MapError('Draw a line across the paddock to split it');
-    const pieces = rowsOf(await tx.execute(sql`
-      WITH cur AS (SELECT geom::geometry AS g FROM paddock_boundaries WHERE pasture_id = ${id} AND valid_to IS NULL),
-           parts AS (SELECT (ST_Dump(ST_Split(cur.g, ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(line)}), 4326)))).geom AS g FROM cur)
-      SELECT ST_AsGeoJSON(g, 7)::json AS geometry, ST_Area(g::geography) / 10000 AS ha FROM parts
-      WHERE ST_Area(g::geography) > 1 ORDER BY ST_Area(g::geography) DESC`));
-    if (pieces.length === 0) throw new MapError('This paddock has no boundary to split');
-    if (pieces.length !== 2) {
-      throw new MapError(pieces.length < 2
-        ? 'The line has to cross the paddock from one edge to the other'
-        : `That line cuts the paddock into ${pieces.length} pieces. Draw one line that splits it in two.`);
-    }
+    const pieces = await splitParts(tx, id, line);
     await closeCurrent(tx, id);
     const kept = await insertBoundary(tx, farmId, userId, id, geomSql(pieces[0].geometry, 'area'), `Split: part kept (new paddock "${newName}")`);
     const [created] = rowsOf(await tx.execute(sql`
@@ -527,30 +536,42 @@ export async function exportMap(farmId: string, opts: { layerIds?: string[]; pad
   };
 }
 
-export interface ImportItem { geometry: Geo; name?: string | null; paddockNumber?: number | null }
+export interface ImportItem { geometry: Geo; name?: string | null; paddockNumber?: number | null; pastureId?: string | null }
 
 /**
  * Bring shapes in from a KML/KMZ/GeoJSON file (read in the browser): as paddocks, or onto a layer
  */
 export async function importShapes(farmId: string, userId: string, input: { as: 'paddocks' | 'layer'; layerId?: string; items: ImportItem[] }) {
   const created: string[] = [];
+  const updated: string[] = [];
   const skipped: { name: string | null; reason: string }[] = [];
-  for (const item of input.items) {
+  // What was saved, with the area worked out here (to compare with the file's)
+  const saved: { index: number; id: string; name: string | null; areaHa: number | null; outlineFor: boolean }[] = [];
+  for (let index = 0; index < input.items.length; index++) {
+    const item = input.items[index];
     try {
-      if (input.as === 'paddocks') {
-        const r = await createPaddock(farmId, userId, { name: (item.name || `Imported ${created.length + 1}`).slice(0, 100), paddockNumber: item.paddockNumber ?? null, geometry: item.geometry, note: 'Imported from file' });
+      if (input.as === 'paddocks' && item.pastureId) {
+        // The outline for a paddock the farm already has: a new version of its boundary
+        const r = await setPaddockBoundary(farmId, userId, item.pastureId, item.geometry, 'Imported from file');
+        updated.push(item.pastureId);
+        saved.push({ index, id: item.pastureId, name: item.name ?? null, areaHa: r.areaHa, outlineFor: true });
+      } else if (input.as === 'paddocks') {
+        const name = (item.name || `Imported ${created.length + 1}`).slice(0, 100);
+        const r = await createPaddock(farmId, userId, { name, paddockNumber: item.paddockNumber ?? null, geometry: item.geometry, note: 'Imported from file' });
         created.push(r.id);
+        saved.push({ index, id: r.id, name, areaHa: r.areaHa, outlineFor: false });
       } else {
         const kind: FeatureKind = item.geometry?.type?.includes('Polygon') ? 'polygon' : item.geometry?.type?.includes('LineString') ? 'line' : 'point';
         const r = await createFeature(farmId, userId, { layerId: input.layerId!, kind, name: item.name ?? null, geometry: item.geometry });
         created.push(r.id);
+        saved.push({ index, id: r.id, name: item.name ?? null, areaHa: null, outlineFor: false });
       }
     } catch (error: any) {
       if (!(error instanceof MapError)) throw error;
       skipped.push({ name: item.name ?? null, reason: error.message });
     }
   }
-  return { created: created.length, skipped };
+  return { created: created.length, updated: updated.length, skipped, saved };
 }
 
 // ===== Records keep the paddock areas that applied when they were made =====

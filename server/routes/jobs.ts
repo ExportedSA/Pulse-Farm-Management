@@ -18,6 +18,7 @@ import { farmClock } from "../domain/job-reminders";
 import { notifyUsers } from "../domain/notifications";
 import { jobTarget } from "../domain/map-assets";
 import { MapError } from "../domain/farm-map";
+import { finishWorksForJob } from "../domain/capital-works";
 
 const router = Router();
 router.use(requireFarm);
@@ -499,6 +500,12 @@ async function completeJob(req: Request, job: Job, proof: Completion) {
     photoUrls: [...job.photoUrls, ...saved.map(a => a.url)],
     updatedAt: new Date(),
   }).where(eq(jobs.id, job.id)).returning();
+
+  // A job made from planned works (a fence, race or water line): put it on the map and make any
+  // planned paddock split. A split that can't be made is kept on the works to try again; the job
+  // is done either way.
+  await finishWorksForJob(farmId, userId, job.id)
+    .catch(error => console.error("Failed to finish the planned works for a job:", error));
 
   // Let whoever set the job, and the people running the board, know it's done
   const managers = await listFarmUserIds(farmId, ["owner", "manager"]);

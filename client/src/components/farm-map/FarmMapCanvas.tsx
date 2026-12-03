@@ -9,7 +9,7 @@ import { DEFAULT_CENTER } from "@/components/records/AreaDrawer";
 import { poiType } from "@shared/safety";
 import { assetType } from "@shared/map-assets";
 
-export type Selection = { type: "paddock" | "feature" | "record" | "exclusion" | "zone" | "job" | "hazard" | "equipment"; id: string };
+export type Selection = { type: "paddock" | "feature" | "record" | "exclusion" | "zone" | "job" | "hazard" | "equipment" | "works"; id: string };
 
 // Extra shapes drawn over the map (exclusions, plan zones, gaps, overlaps); selectable when sel is set
 export interface Overlay {
@@ -387,7 +387,6 @@ export function FarmMapCanvas(props: Props) {
     const mode = props.mode;
     const shape = mode.kind === "draw" ? mode.shape : mode.kind === "split" ? "Line" : null;
     if (!shape) return;
-    map.pm.enableDraw(GEOMAN_SHAPE[shape] as any, { snappable: true, snapDistance: 18, allowSelfIntersection: false } as any);
     const onCreate = (e: any) => {
       const layer = e.layer as L.Layer;
       let drawn: Drawn;
@@ -405,8 +404,31 @@ export function FarmMapCanvas(props: Props) {
       else p.onDrawn(drawn);
     };
     map.on("pm:create", onCreate);
+    // A line's length as it's drawn, to the pointer (planned fences and races are priced by the metre)
+    let working: any = null;
+    const report = (cursor?: L.LatLng) => {
+      if (!working) return;
+      const pts = (working.getLatLngs() as L.LatLng[]).slice();
+      const points = pts.length;
+      if (cursor && pts.length) pts.push(cursor);
+      const coords = pts.map(p => [p.lng, p.lat]);
+      propsRef.current.onMeasure({ lengthM: coords.length >= 2 ? turf.length(turf.lineString(coords), { units: "meters" }) : 0, areaHa: null, points });
+    };
+    const onMouse = (e: L.LeafletMouseEvent) => report(e.latlng);
+    const onDrawStart = (e: any) => {
+      if (shape !== "Line") return;
+      working = e.workingLayer;
+      working.on("pm:vertexadded", () => report());
+      map.on("mousemove", onMouse);
+    };
+    map.on("pm:drawstart", onDrawStart);
+    // After the listeners: Geoman says the drawing has started as soon as it is enabled
+    map.pm.enableDraw(GEOMAN_SHAPE[shape] as any, { snappable: true, snapDistance: 18, allowSelfIntersection: false } as any);
     return () => {
       map.off("pm:create", onCreate);
+      map.off("pm:drawstart", onDrawStart);
+      map.off("mousemove", onMouse);
+      working = null;
       map.pm.disableDraw();
     };
   }, [props.mode]); // eslint-disable-line react-hooks/exhaustive-deps

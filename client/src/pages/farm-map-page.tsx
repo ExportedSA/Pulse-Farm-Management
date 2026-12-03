@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as turf from "@turf/turf";
 import {
   AlertTriangle, ArrowDown, ArrowUp, Circle as CircleIcon, CloudOff, Download, Eye, EyeOff, Layers, Lock, MapPin, Merge, Minus, Pencil, Plus,
-  Redo2, Ruler, Save, Scissors, Search, Spline, Square, Tag, Tractor, Trash2, Undo2, Unlock, Upload, X,
+  Construction, Redo2, Ruler, Save, Scissors, Search, Spline, Square, Tag, Tractor, Trash2, Undo2, Unlock, Upload, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -18,8 +18,10 @@ import { currentSeason, previousSeasons } from "@/components/records/SeasonPanel
 import { recordTypeDef } from "@/lib/records";
 import {
   BASEMAPS, FARM_MAP_KEY, FENCE_TYPES, LAYER_RECORD_TYPES, defaultBasemap, download, farmMap, readMapFile, toKml, toKmz,
-  type BoundaryVersion, type ImportItem, type MapLayer, type MapState,
+  type BoundaryVersion, type ImportItem, type MapFile, type MapLayer, type MapState, applyFields, matchPaddocks,
+  WORKS_KEY, worksApi, type WorksPreview, dashboardApi, type DashboardLayer,
 } from "@/lib/farm-map";
+import { DASHBOARD_LAYERS, DashboardLegend, dashboardOverlays } from "@/components/farm-map/DashboardPanels";
 import {
   FarmMapCanvas, type DrawShape, type Drawn, type Focus, type Measurement, type Mode, type Overlay, type RecordShape, type Selection,
 } from "@/components/farm-map/FarmMapCanvas";
@@ -38,6 +40,7 @@ import { ACTIVITY_LABELS, WORK_ACTIVITIES, jobsApi, type Activity, type Job, typ
 import { isView, lastViewKey, startView, type View } from "@/components/farm-map/startView";
 import { AssetMenu, AssetPanel, EquipmentPanel, MachinePicker, equipmentOverlays } from "@/components/farm-map/AssetPanels";
 import { ASSET_TYPES, assetType as assetTypeOf } from "@shared/map-assets";
+import { WorksList, WorksPanel, WorksPlanForm, newWorksDraft, worksOverlays, worksPreviewOverlays, type WorksDraft } from "@/components/farm-map/WorksPanels";
 
 const DRAFT_KEY = "pulse-farm-map-draft";
 const JOB_DRAFT_KEY = "pulse-farm-map-job-draft";
@@ -46,7 +49,7 @@ const PREFS_KEY = "pulse-farm-map-prefs";
 // forPaddockId: the outline for a paddock that has none yet
 // layerKey: the layer the drawing tool was opened for (farm boundary, fence lines)
 type Pending = Drawn & { target: "paddock" | "feature" | "hazard"; forPaddockId?: string; layerKey?: string; assetType?: string };
-type DrawTarget = "paddock" | "feature" | "exclusion" | "zone" | "job" | "run" | "hazard" | "equipment";
+type DrawTarget = "paddock" | "feature" | "exclusion" | "zone" | "job" | "run" | "hazard" | "equipment" | "works";
 // The shape each kind of asset starts with (a trough is a point, a water line a line)
 const ASSET_SHAPE: Record<string, DrawShape> = { point: "Marker", line: "Line", polygon: "Polygon" };
 interface EditSession { target: Selection; original: GeoJSON.Geometry; originalRadius: number | null; history: { g: GeoJSON.Geometry; r: number | null }[]; index: number }
@@ -115,6 +118,15 @@ export default function FarmMapPage() {
   const [drawAsset, setDrawAsset] = useState<string | null>(null);
   const [pickMachine, setPickMachine] = useState(false);
   const [placingName, setPlacingName] = useState<string | null>(null);
+  // A map file being imported (build guide M2), and the shapes shown on the map before saving
+  const [importFile, setImportFile] = useState<MapFile | null>(null);
+  const [importPreview, setImportPreview] = useState<ImportItem[]>([]);
+  // Planned works (build guide M3): the line being planned, and the split it would make
+  const [worksDraft, setWorksDraft] = useState<WorksDraft | null>(null);
+  const [worksPreview, setWorksPreview] = useState<WorksPreview | null>(null);
+  // Paddocks coloured by a value from the records (build guide M4); kept on this device
+  const [colourBy, setColourBy] = useState<DashboardLayer | "">(() => (readJson<string>(`${PREFS_KEY}:colour`) as DashboardLayer | null) ?? "");
+  useEffect(() => { writeJson(`${PREFS_KEY}:colour`, colourBy || null); }, [colourBy]);
   // Exclusions and rate plans
   const [exclusionStart, setExclusionStart] = useState(false);
   const [exclusionDraft, setExclusionDraft] = useState<ExclusionDraft | null>(null);
@@ -174,6 +186,12 @@ export default function FarmMapPage() {
   // Records made by a job are shown as the job, not twice
   const records = useMemo(() => (recordData?.features ?? []).filter((f: any) => !f.properties.applicationId)
     .map((f: any) => ({ id: f.id ?? f.properties.id, geometry: f.geometry, properties: f.properties })), [recordData]);
+  const { data: works = [] } = useQuery({ queryKey: WORKS_KEY, queryFn: worksApi.list });
+  const { data: dashboard } = useQuery({
+    queryKey: ["/api/farm-map/dashboard", colourBy, season],
+    queryFn: () => dashboardApi.layer(colourBy as DashboardLayer, colourBy === "nitrogen" ? season : undefined),
+    enabled: !!colourBy,
+  });
   const { data: jobs = [] } = useQuery<JobSummary[]>({
     queryKey: [...JOBS_KEY, "map", range.from, range.to],
     queryFn: () => jobsApi.list({ from: range.from, to: range.to }),
@@ -182,16 +200,22 @@ export default function FarmMapPage() {
   // Exclusions (on their layer), the open plan's zones, gaps and overlaps, and the exclusion being set up
   const overlays = useMemo<Overlay[]>(() => {
     if (!state) return [];
-    const out = [...hazardOverlays(state), ...equipmentOverlays(state, state.layers), ...exclusionOverlays(state), ...planOverlays(openPlan), ...(jobDraft ? [] : jobOverlays(jobs, state.layers)), ...restrictionOverlays(jobs, state.layers), ...footprintOverlays(openJob), ...runPreview(jobDraft),
+    const out = [...(colourBy ? dashboardOverlays(state, dashboard) : []), ...hazardOverlays(state), ...equipmentOverlays(state, state.layers), ...exclusionOverlays(state), ...planOverlays(openPlan), ...(jobDraft ? [] : jobOverlays(jobs, state.layers)), ...restrictionOverlays(jobs, state.layers), ...footprintOverlays(openJob), ...runPreview(jobDraft),
       ...(openJob?.gps ? [{ key: "gps", geometry: openJob.gps.geometry, rank: 7, label: "GPS evidence", style: { color: "#111111", weight: 3, fillColor: "#111111", fillOpacity: 0.15 } }] : [])];
     for (const l of jobDraft?.lines ?? []) {
       const g = l.geometry ?? state.paddocks.find(p => p.id === l.pastureId)?.geometry;
       if (g) out.push({ key: `jobline-${l.key}`, geometry: g, rank: 8, style: { color: "#ffd43b", weight: 3, fillColor: "#ffd43b", fillOpacity: 0.35 } });
     }
+    out.push(...worksOverlays(works), ...worksPreviewOverlays(worksDraft?.geometry ?? null, worksPreview,
+      worksDraft?.newPaddockName ?? works.find(w => w.splitsPastureId === worksPreview?.split?.pastureId && w.status !== "done")?.newPaddockName ?? undefined));
+    importPreview.forEach((i, n) => out.push({
+      key: `import-${n}`, geometry: i.geometry, rank: 9, label: i.name ?? undefined,
+      style: { color: "#22b8cf", weight: 3, dashArray: "6 4", fillColor: "#22b8cf", fillOpacity: 0.2 },
+    }));
     const draftShape = exclusionDraft ? (preview ?? exclusionPreview(state, exclusionDraft, 0) ?? exclusionDraft.geometry ?? null) : preview;
     if (draftShape) out.push({ key: "preview", geometry: draftShape, rank: 9, style: { color: "#e03131", weight: 2, dashArray: "6 4", fillColor: "#e03131", fillOpacity: 0.3 } });
     return out;
-  }, [state, openPlan, exclusionDraft, preview, jobs, jobDraft, openJob]);
+  }, [state, openPlan, exclusionDraft, preview, jobs, jobDraft, openJob, importPreview, works, worksDraft, worksPreview, colourBy, dashboard]);
 
   // A link from the hazard register opens that hazard (?hazard=<id>), or starts placing it (&place=1)
   const linked = useRef(false);
@@ -275,6 +299,8 @@ export default function FarmMapPage() {
     setNewPlan(false);
     setJobDraft(null);
     setPickMachine(false);
+    setWorksDraft(null);
+    setWorksPreview(null);
   };
   const lineFor = (pastureId: string) => ({ key: crypto.randomUUID(), pastureId, rateUnit: "kg/ha" });
   const startJob = (d: JobDraft) => {
@@ -313,6 +339,13 @@ export default function FarmMapPage() {
 
   const onDrawn = useCallback(async (shape: Drawn) => {
     setMode({ kind: "view" });
+    if (drawTarget === "works") {
+      if (shape.geometry.type !== "LineString") return toast.error("Draw the planned works as a line");
+      const line = shape.geometry as GeoJSON.LineString;
+      setWorksDraft(d => (d ? { ...d, geometry: line } : newWorksDraft("fence", line)));
+      setPanel("right");
+      return;
+    }
     if (drawTarget === "equipment") {
       // Putting a machine where it is
       const id = drawFor;
@@ -579,6 +612,10 @@ export default function FarmMapPage() {
             onOpenJob={id => { cancelAll(); setPlanId(null); setJobId(id); setSelection({ type: "job", id }); setPanel("right"); goTo(jobs.find(j => j.id === id)?.lines?.[0]?.geometry); }}
             onNewJob={activity => startJob({ activity, lines: [] })}
             onSelectHazard={id => { const h = state.hazards.find(x => x.id === id); onPick({ type: "hazard", id }); if (h?.geometry) goTo(h.geometry); }}
+            onImport={file => {
+              cancelAll(); setSelection(null); setImportFile(file); setPanel("right");
+              goTo({ type: "GeometryCollection", geometries: file.items.map(i => i.geometry) } as GeoJSON.GeometryCollection);
+            }}
           />
         </aside>
 
@@ -602,6 +639,7 @@ export default function FarmMapPage() {
                 <Button size="sm" variant={mode.kind === "draw" && drawTarget === "paddock" ? "default" : "ghost"} onClick={() => startDraw("paddock", "Polygon")} title="Draw a paddock"><Square className="h-4 w-4 mr-1" />Paddock</Button>
                 <Button size="sm" variant={mode.kind === "draw" && drawLayerKey === "boundary" ? "default" : "ghost"} onClick={() => startDraw("feature", "Polygon", undefined, "boundary")} title="Draw the farm boundary"><Square className="h-4 w-4 mr-1" />Boundary</Button>
                 <Button size="sm" variant={mode.kind === "draw" && drawLayerKey === "fences" ? "default" : "ghost"} onClick={() => startDraw("feature", "Line", undefined, "fences")} title="Draw a fence line"><Spline className="h-4 w-4 mr-1" />Fence</Button>
+                <Button size="sm" variant={(mode.kind === "draw" && drawTarget === "works") || worksDraft ? "default" : "ghost"} onClick={() => startDraw("works", "Line")} title="Plan a new fence, race or water line: its length, cost and any paddock it splits"><Construction className="h-4 w-4 mr-1" />Plan works</Button>
                 <ToolMenu disabled={!canEdit} active={mode.kind === "draw" && drawTarget === "feature" && drawLayerKey !== "poi"} onPick={shape => startDraw("feature", shape)} />
                 <Button size="sm" variant={mode.kind === "draw" && drawLayerKey === "poi" ? "default" : "ghost"} onClick={() => startDraw("feature", "Marker", undefined, "poi")} title="Mark a point of interest: first aid kit, assembly point, fuel store…"><MapPin className="h-4 w-4 mr-1" />Point of interest</Button>
                 <AssetMenu disabled={!canEdit} active={mode.kind === "draw" && drawLayerKey === "assets"} onPick={startAsset} />
@@ -624,6 +662,10 @@ export default function FarmMapPage() {
               </>
             )}
             {mode.kind !== "view" && mode.kind !== "pick" && <Button size="sm" variant="ghost" onClick={() => (mode.kind === "draw" && drawTarget === "job" ? setMode({ kind: "pick" }) : cancelAll())}><X className="h-4 w-4 mr-1" />Cancel</Button>}
+            <select className="h-8 rounded-md border bg-background px-1 text-xs" value={colourBy} onChange={e => setColourBy(e.target.value as DashboardLayer | "")} aria-label="Colour paddocks by">
+              <option value="">Colour paddocks by…</option>
+              {DASHBOARD_LAYERS.map(l => <option key={l.key} value={l.key}>{l.label}</option>)}
+            </select>
             <select className="h-8 rounded-md border bg-background px-1 text-xs" value={basemap} onChange={e => setBasemap(e.target.value)} aria-label="Aerial imagery">
               {BASEMAPS.map(b => <option key={b.key} value={b.key} disabled={!b.available}>{b.label}{b.available ? "" : " (needs key)"}</option>)}
             </select>
@@ -633,7 +675,8 @@ export default function FarmMapPage() {
           )}
           {(mode.kind === "draw" || mode.kind === "split") && (
             <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-[500] rounded-md bg-background/95 px-3 py-2 text-sm shadow">
-              {mode.kind === "draw" && drawTarget === "run" ? "Tap along the irrigator run. Tap the last point again to finish."
+              {mode.kind === "draw" && drawTarget === "works" ? `Tap along the planned line. To split a paddock, start and finish outside its edges. Tap the last point again to finish.${measure && measure.lengthM > 0 ? ` Length: ${fmtM(measure.lengthM)}` : ""}`
+                : mode.kind === "draw" && drawTarget === "run" ? "Tap along the irrigator run. Tap the last point again to finish."
                 : mode.kind === "draw" && drawTarget === "job" ? `Draw the area that was (or will be) ${jobDraft?.activity === "spray" ? "sprayed" : "spread"}. Tap the first corner to finish. Exclusions are taken off on save.`
                 : mode.kind === "draw" && drawTarget === "zone" ? "Draw the zone. Corners snap to the paddock edge and other zones. Tap the first corner to finish."
                 : mode.kind === "split" ? "Draw a line across the paddock, from outside one edge to outside the other. Tap the last point again to finish."
@@ -649,6 +692,7 @@ export default function FarmMapPage() {
                 : "Tap where it goes."}
             </div>
           )}
+          {colourBy && <DashboardLegend result={dashboard} state={state} onClose={() => setColourBy("")} />}
           {basemap === "google" && basemapDef.available && !attribution.startsWith("Google imagery couldn't") && (
             <img src="https://maps.gstatic.com/mapfiles/api-3/images/google_white5_hdpi.png" alt="Google" width={66} height={26} className="absolute bottom-5 left-2 z-[400] pointer-events-none" />
           )}
@@ -660,10 +704,18 @@ export default function FarmMapPage() {
         {/* Right panel: what's selected, being drawn, edited or measured */}
         <aside className={cn("bg-background border-l overflow-y-auto z-[600] p-3 space-y-3",
           "absolute inset-x-0 bottom-0 max-h-[55%] border-t md:static md:max-h-none md:border-t-0",
-          panel === "right" || pending || edit || pickMachine || mode.kind !== "view" || exclusionStart || exclusionDraft || planId || newPlan || jobDraft || jobId ? "block" : "hidden md:block")}>
+          panel === "right" || pending || edit || pickMachine || importFile || worksDraft || mode.kind !== "view" || exclusionStart || exclusionDraft || planId || newPlan || jobDraft || jobId ? "block" : "hidden md:block")}>
           <button className="md:hidden absolute right-2 top-2" onClick={() => setPanel(null)} aria-label="Close panel"><X className="h-4 w-4" /></button>
 
-          {pickMachine ? (
+          {importFile ? (
+            <ImportPanel key={importFile.items.length + (importFile.nameField ?? "")} file={importFile} state={state} layers={layers} run={run}
+              onPreview={setImportPreview} onDone={() => { setImportFile(null); setImportPreview([]); }} />
+          ) : worksDraft ? (
+            <WorksPlanForm draft={worksDraft} setDraft={fn => setWorksDraft(d => (d ? fn(d) : d))} onPreview={setWorksPreview}
+              onRedraw={() => { const d = worksDraft; startDraw("works", "Line"); setWorksDraft(d); }}
+              onSaved={w => { setWorksDraft(null); setWorksPreview(null); setSelection({ type: "works", id: w.id }); }}
+              onCancel={() => { setWorksDraft(null); setWorksPreview(null); }} />
+          ) : pickMachine ? (
             <MachinePicker onCancel={() => setPickMachine(false)} onPick={(id, name) => { setPlacingName(name); startDraw("equipment", "Marker", id); }} />
           ) : pending?.target === "hazard" ? (
             <HazardForm pending={pending} onDiscard={() => setPending(null)} onSaved={id => { setPending(null); setSelection({ type: "hazard", id }); }} />
@@ -766,7 +818,17 @@ export default function FarmMapPage() {
           ) : selection?.type === "exclusion" && state.exclusions.find(e => e.id === selection.id) ? (
             <ExclusionEditor key={selection.id} state={state} exclusion={state.exclusions.find(e => e.id === selection.id)} canEdit={canEdit} run={run}
               onPreview={setPreview} onDone={() => { setSelection(null); setPreview(null); }} />
+          ) : selection?.type === "works" ? (
+            <WorksPanel key={selection.id} id={selection.id} canEdit={canEdit} canFinish={canEdit} onPreview={setWorksPreview}
+              onClose={() => { setSelection(null); setWorksPreview(null); }} />
           ) : selectedPaddock ? (
+            <>
+            {colourBy && dashboard && (
+              <p className="rounded-md border bg-muted/40 p-2 text-sm">
+                <span className="font-medium">{DASHBOARD_LAYERS.find(l => l.key === colourBy)?.label}:</span>{" "}
+                {dashboard.values.find(v => v.pastureId === selectedPaddock.id)?.detail ?? "no records"}
+              </p>
+            )}
             <PaddockPanel
               paddock={selectedPaddock} canEdit={canEdit} locked={paddocksLocked} range={range}
               onEdit={() => startEdit({ type: "paddock", id: selectedPaddock.id })}
@@ -779,6 +841,7 @@ export default function FarmMapPage() {
               onAddJob={activity => startJob({ activity, lines: selectedPaddock.geometry ? [lineFor(selectedPaddock.id)] : [] })}
               onOpenJob={id => { setJobId(id); setSelection({ type: "job", id }); }}
             />
+            </>
           ) : selectedHazard ? (
             <HazardPanel key={selectedHazard.id} hazard={selectedHazard} canManage={canEdit} canReport={canReportHazard}
               onEditShape={() => startEdit({ type: "hazard", id: selectedHazard.id })}
@@ -817,6 +880,7 @@ export default function FarmMapPage() {
               ) : (
                 <p className="text-muted-foreground">Tap a paddock to see its activity. Owners and managers can change the map.</p>
               )}
+              <WorksList works={works} onOpen={id => { onPick({ type: "works", id }); goTo(works.find(w => w.id === id)?.geometry); }} />
               {state.paddocks.some(p => !p.geometry) && canEdit && (
                 <div className="space-y-1">
                   <p className="font-medium">Not drawn yet</p>
@@ -1257,19 +1321,18 @@ function FeaturePanel({ feature, layers, canEdit, onEdit, run, onDeleted }: {
   );
 }
 
-function LeftPanel({ state, canEdit, visible, setVisible, onSelectPaddock, mapView, basemap, onApplyView, run, onSelectExclusion, onAddExclusion, onOpenPlan, onNewPlan, jobs, canRecord, onOpenJob, onNewJob, onSelectHazard }: {
+function LeftPanel({ state, canEdit, visible, setVisible, onSelectPaddock, mapView, basemap, onApplyView, run, onSelectExclusion, onAddExclusion, onOpenPlan, onNewPlan, jobs, canRecord, onOpenJob, onNewJob, onSelectHazard, onImport }: {
   state: MapState; canEdit: boolean; visible: Record<string, boolean>; setVisible: (fn: (v: Record<string, boolean>) => Record<string, boolean>) => void;
   onSelectPaddock: (id: string) => void; mapView: { lat: number; lng: number; zoom: number } | null; basemap: string;
   onApplyView: (v: MapState["views"][number]) => void; run: <T>(w: () => Promise<T>, s?: string) => Promise<T | undefined>;
   onSelectExclusion: (id: string) => void; onAddExclusion: () => void; onOpenPlan: (id: string) => void; onNewPlan: () => void;
   jobs: JobSummary[]; canRecord: boolean; onOpenJob: (id: string) => void; onNewJob: (activity: Activity) => void;
-  onSelectHazard: (id: string) => void;
+  onSelectHazard: (id: string) => void; onImport: (file: MapFile) => void;
 }) {
   const [styling, setStyling] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [newLayer, setNewLayer] = useState("");
   const [filter, setFilter] = useState("");
-  const [importing, setImporting] = useState<ImportItem[] | null>(null);
   const [shownOnly, setShownOnly] = useState(true);
   // What goes in an export: everything, or only the layers shown now
   const exportOpts = () => {
@@ -1410,50 +1473,133 @@ function LeftPanel({ state, canEdit, visible, setVisible, onSelectPaddock, mapVi
           {canEdit && (
             <>
               <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()}><Upload className="h-4 w-4 mr-1" />Import</Button>
-              <input ref={fileRef} type="file" accept=".kml,.kmz,.geojson,.json" className="sr-only" onChange={async e => {
+              <input ref={fileRef} type="file" accept=".kml,.kmz,.zip,.gpx,.geojson,.json" className="sr-only" onChange={async e => {
                 const file = e.target.files?.[0];
                 e.target.value = "";
                 if (!file) return;
-                try { setImporting(await readMapFile(file)); } catch (err: any) { toast.error(err.message); }
+                try { onImport(await readMapFile(file)); } catch (err: any) { toast.error(err.message); }
               }} />
             </>
           )}
         </div>
         <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={shownOnly} onChange={e => setShownOnly(e.target.checked)} />Only the layers shown now</label>
         <p className="text-xs text-muted-foreground">Exports are your own boundaries, exclusions and shapes, not the aerial imagery.</p>
-        {importing && <ImportPanel items={importing} layers={layers} onDone={() => setImporting(null)} run={run} />}
+        {canEdit && <p className="text-xs text-muted-foreground">Import a Google Earth KML or KMZ, a zipped shapefile, GPX or GeoJSON. You see it on the map before anything is saved.</p>}
       </section>
     </div>
   );
 }
 
-function ImportPanel({ items, layers, onDone, run }: { items: ImportItem[]; layers: MapLayer[]; onDone: () => void; run: <T>(w: () => Promise<T>, s?: string) => Promise<T | undefined> }) {
-  const polygons = items.filter(i => i.geometry.type.includes("Polygon"));
-  const [as, setAs] = useState<"paddocks" | "layer">(polygons.length > 0 ? "paddocks" : "layer");
+function ImportPanel({ file, state, layers, run, onPreview, onDone }: {
+  file: MapFile; state: MapState; layers: MapLayer[]; run: <T>(w: () => Promise<T>, s?: string) => Promise<T | undefined>;
+  onPreview: (items: ImportItem[]) => void; onDone: () => void;
+}) {
+  const polygons = file.items.filter(i => i.geometry.type.includes("Polygon")).length;
+  const [as, setAs] = useState<"paddocks" | "boundary" | "layer">(polygons > 0 ? "paddocks" : "layer");
   const [layerId, setLayerId] = useState(layers.find(l => l.key === "features")?.id ?? "");
-  const outside = items.some(i => {
+  const [nameField, setNameField] = useState(file.nameField ?? "");
+  const [numberField, setNumberField] = useState(file.numberField ?? "");
+  // The farmer's changes to each shape: left out, renamed, or matched to another paddock
+  const [left, setLeft] = useState<Set<number>>(new Set());
+  const [names, setNames] = useState<Record<number, string>>({});
+  const [matches, setMatches] = useState<Record<number, string>>({});
+  const [result, setResult] = useState<{ name: string | null; fileHa: number; savedHa: number }[] | null>(null);
+  const items = useMemo(() => {
+    const named = applyFields(file.items, nameField || null, numberField || null);
+    const matched = as === "paddocks" ? matchPaddocks(named, state.paddocks) : named.map(i => ({ ...i, pastureId: null }));
+    return matched.map((i, n) => ({
+      ...i,
+      name: names[n] !== undefined ? names[n] || null : i.name,
+      pastureId: as !== "paddocks" ? null : matches[n] !== undefined ? matches[n] || null : i.pastureId,
+    }));
+  }, [file, nameField, numberField, as, names, matches, state.paddocks]);
+  const usable = (i: ImportItem) => (as === "layer" ? true : i.geometry.type.includes("Polygon"));
+  const chosen = items.map((i, n) => ({ i, n })).filter(({ i, n }) => usable(i) && !left.has(n));
+  useEffect(() => { onPreview(chosen.map(c => c.i)); }, [items, left, as]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onPreview([]), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const fileHa = (g: GeoJSON.Geometry) => (g.type.includes("Polygon") ? turf.area(g as any) / 10000 : null);
+  const outside = file.items.some(i => {
     const [w, s, e, n] = turf.bbox(i.geometry as any);
     return w < 165 || e > 180 || s < -48 || n < -33;
   });
-  const chosen = as === "paddocks" ? polygons : items;
+  const takenBy = (id: string) => chosen.filter(c => c.i.pastureId === id).length;
+
+  if (result) {
+    const worst = result.reduce((m, r) => Math.max(m, r.fileHa > 0 ? Math.abs(r.savedHa - r.fileHa) / r.fileHa : 0), 0);
+    return (
+      <div className="space-y-3 text-sm">
+        <h2 className="font-semibold">Imported</h2>
+        <p>{result.length} paddock outline{result.length === 1 ? "" : "s"} saved. The largest difference between the area in the file and the area saved is {(worst * 100).toFixed(2)}%.</p>
+        <ul className="max-h-72 overflow-y-auto space-y-0.5 text-xs tabular-nums">
+          {result.map((r, n) => <li key={n} className="flex justify-between gap-2"><span>{r.name ?? "(no name)"}</span><span>{r.fileHa.toFixed(2)} ha in file · {r.savedHa.toFixed(2)} ha saved</span></li>)}
+        </ul>
+        <Button size="sm" onClick={onDone}>Done</Button>
+      </div>
+    );
+  }
   return (
-    <div className="rounded-md border p-2 space-y-2 text-sm">
-      <p>{items.length} shape{items.length === 1 ? "" : "s"} found ({polygons.length} area{polygons.length === 1 ? "" : "s"}).</p>
-      {outside && <p className="text-amber-800 text-xs">Some shapes are outside New Zealand. Check the file's coordinates.</p>}
-      <label className="flex items-center gap-2"><input type="radio" checked={as === "paddocks"} disabled={polygons.length === 0} onChange={() => setAs("paddocks")} />As paddocks (areas only)</label>
-      <label className="flex items-center gap-2"><input type="radio" checked={as === "layer"} onChange={() => setAs("layer")} />Onto a layer</label>
-      {as === "layer" && (
-        <select className="h-8 w-full rounded-md border bg-background px-2" value={layerId} onChange={e => setLayerId(e.target.value)}>
-          {layers.filter(l => l.key !== "paddocks").map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-        </select>
+    <div className="space-y-3 text-sm">
+      <h2 className="font-semibold">Import a map</h2>
+      <p>{file.items.length} shape{file.items.length === 1 ? "" : "s"} in the file ({polygons} area{polygons === 1 ? "" : "s"}), shown dashed on the map. Nothing is saved until you import.</p>
+      {outside && <p className="text-amber-800 text-xs">Some shapes are outside New Zealand. Check the file's coordinate system.</p>}
+      <div className="space-y-1">
+        <label className="flex items-center gap-2"><input type="radio" checked={as === "paddocks"} disabled={polygons === 0} onChange={() => setAs("paddocks")} />As paddocks</label>
+        <label className="flex items-center gap-2"><input type="radio" checked={as === "boundary"} disabled={polygons === 0} onChange={() => setAs("boundary")} />As the farm boundary (e.g. land parcels)</label>
+        <label className="flex items-center gap-2"><input type="radio" checked={as === "layer"} onChange={() => setAs("layer")} />Onto a layer</label>
+        {as === "layer" && (
+          <select className="h-8 w-full rounded-md border bg-background px-2" value={layerId} onChange={e => setLayerId(e.target.value)} aria-label="Layer">
+            {layers.filter(l => !["paddocks", "boundary"].includes(l.key)).map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+        )}
+      </div>
+      {file.fields.length > 0 && (
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1"><Label htmlFor="imp-name">Names from</Label>
+            <select id="imp-name" className="h-8 w-full rounded-md border bg-background px-2" value={nameField} onChange={e => { setNameField(e.target.value); setNames({}); setMatches({}); }}>
+              <option value="">(none)</option>{file.fields.map(f => <option key={f} value={f}>{f}</option>)}
+            </select></div>
+          {as === "paddocks" && <div className="space-y-1"><Label htmlFor="imp-num">Numbers from</Label>
+            <select id="imp-num" className="h-8 w-full rounded-md border bg-background px-2" value={numberField} onChange={e => { setNumberField(e.target.value); setMatches({}); }}>
+              <option value="">(none)</option>{file.fields.map(f => <option key={f} value={f}>{f}</option>)}
+            </select></div>}
+        </div>
       )}
-      <ul className="max-h-32 overflow-y-auto text-xs text-muted-foreground">{chosen.slice(0, 50).map((i, n) => <li key={n}>{i.name ?? `(no name) ${i.geometry.type}`}</li>)}</ul>
+      <ul className="max-h-[45vh] overflow-y-auto divide-y rounded-md border">
+        {items.map((i, n) => {
+          if (!usable(i)) return null;
+          const ha = fileHa(i.geometry);
+          return (
+            <li key={n} className="p-2 space-y-1">
+              <div className="flex items-center gap-2">
+                <input type="checkbox" checked={!left.has(n)} aria-label="Include" onChange={e => setLeft(prev => { const next = new Set(prev); if (e.target.checked) next.delete(n); else next.add(n); return next; })} />
+                <Input className="h-8" value={i.name ?? ""} placeholder="(no name)" onChange={e => setNames(prev => ({ ...prev, [n]: e.target.value }))} />
+                <span className="text-xs tabular-nums whitespace-nowrap text-muted-foreground">{ha != null ? `${ha.toFixed(2)} ha` : i.geometry.type}</span>
+              </div>
+              {as === "paddocks" && (
+                <select className={cn("h-8 w-full rounded-md border bg-background px-2 text-xs", i.pastureId && takenBy(i.pastureId) > 1 && "border-red-500")} value={i.pastureId ?? ""}
+                  onChange={e => setMatches(prev => ({ ...prev, [n]: e.target.value }))} aria-label="Paddock">
+                  <option value="">New paddock</option>
+                  {state.paddocks.map(p => <option key={p.id} value={p.id}>Outline for {p.paddockNumber != null ? `${p.paddockNumber} ` : ""}{p.name}{p.geometry ? " (replaces its outline)" : ""}</option>)}
+                </select>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {as === "paddocks" && chosen.some(c => c.i.pastureId && takenBy(c.i.pastureId) > 1) && <p className="text-xs text-red-700">Two shapes are matched to the same paddock.</p>}
       <div className="flex gap-2">
-        <Button size="sm" onClick={async () => {
-          const r = await run(() => farmMap.importShapes({ as, layerId: as === "layer" ? layerId : undefined, items: chosen }));
-          if (r) {
+        <Button size="sm" className="bg-pulse-forest hover:bg-pulse-forest-dark" disabled={chosen.length === 0 || (as === "paddocks" && chosen.some(c => c.i.pastureId && takenBy(c.i.pastureId) > 1))} onClick={async () => {
+          const layer = as === "boundary" ? layers.find(l => l.key === "boundary")?.id : layerId;
+          const send = chosen.map(({ i }) => ({ geometry: i.geometry, name: i.name ?? null, paddockNumber: i.paddockNumber ?? null, pastureId: i.pastureId ?? null }));
+          const r = await run(() => farmMap.importShapes({ as: as === "paddocks" ? "paddocks" : "layer", layerId: as === "paddocks" ? undefined : layer, items: send }));
+          if (!r) return;
+          r.skipped.slice(0, 3).forEach(s => toast.error(`${s.name ?? "A shape"}: ${s.reason}`));
+          if (as === "paddocks") {
+            toast.success(`${r.created} new paddock${r.created === 1 ? "" : "s"}${r.updated ? `, ${r.updated} outline${r.updated === 1 ? "" : "s"} updated` : ""}${r.skipped.length ? `, ${r.skipped.length} skipped` : ""}`);
+            onPreview([]);
+            setResult(r.saved.map(s => ({ name: s.name, fileHa: fileHa(chosen[s.index].i.geometry) ?? 0, savedHa: s.areaHa ?? 0 })));
+          } else {
             toast.success(`Imported ${r.created}${r.skipped.length ? `, skipped ${r.skipped.length}` : ""}`);
-            r.skipped.slice(0, 3).forEach(s => toast.error(`${s.name ?? "A shape"}: ${s.reason}`));
             onDone();
           }
         }}>Import {chosen.length}</Button>

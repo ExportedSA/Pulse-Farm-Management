@@ -20,6 +20,10 @@ import { EXCLUSION_ACTIVITIES, createExclusion, updateExclusion, archiveExclusio
 import {
   PLAN_ACTIVITIES, RATE_UNITS, createPlan, updatePlan, getPlan, listPlans, addZone, updateZone, deleteZone, approvePlan, copyPlan, cancelPlan,
 } from '../domain/rate-plans';
+import {
+  WORKS_KINDS, previewWorks, listWorks, getWorks, createWorks, updateWorks, cancelWorks, makeJob, retrySplit,
+} from '../domain/capital-works';
+import { DASHBOARD_LAYERS, dashboardLayer } from '../domain/map-dashboard';
 
 // /api/farm-map - the farm map: paddock boundaries, layers, drawn features and saved views.
 // Everyone on the farm can see it and save views; owners and managers change the map.
@@ -371,6 +375,7 @@ router.post('/import', route(async (req, res) => {
       geometry,
       name: z.string().max(200).optional().nullable(),
       paddockNumber: z.number().int().optional().nullable(),
+      pastureId: uuid.optional().nullable(),
     })).min(1).max(500),
   }).refine(v => v.as === 'paddocks' || !!v.layerId, { message: 'Choose a layer to import into' }).parse(req.body);
   const { farmId, userId } = ctx(req);
@@ -454,5 +459,76 @@ router.post('/equipment/:id/chat', route(async (req, res) => {
   const channel = await getOrCreateEquipmentChannel(e.id, `Equipment: ${e.name}`, farmId, userId);
   res.json({ channelId: channel.id });
 }, 'Failed to open the chat'));
+
+// ----- Fence and capital works planner (build guide M3) -----
+
+// The rate is the farmer's own, per metre; Pulse never fills one in
+const rate = z.number().min(0).max(100000).optional().nullable();
+const worksFields = {
+  name: z.string().trim().max(120).optional().nullable(),
+  geometry,
+  ratePerM: rate,
+  fenceType: z.string().trim().max(60).optional().nullable(),
+  splitsPastureId: uuid.optional().nullable(),
+  newPaddockName: z.string().trim().max(100).optional().nullable(),
+  notes: z.string().trim().max(2000).optional().nullable(),
+};
+
+// GET /api/farm-map/works - planned, scheduled and finished works
+router.get('/works', route(async (req, res) => {
+  res.json(await listWorks(getFarmId(req)!));
+}, 'Failed to load the planned works'));
+
+// POST /api/farm-map/works/preview - length, cost and the paddocks a split would make (nothing saved)
+router.post('/works/preview', route(async (req, res) => {
+  const input = z.object({ kind: z.enum(WORKS_KINDS), geometry, ratePerM: rate, splitsPastureId: uuid.optional().nullable() }).parse(req.body);
+  res.json(await previewWorks(getFarmId(req)!, input));
+}, 'Failed to measure the line'));
+
+router.get('/works/:id', route(async (req, res) => {
+  res.json(await getWorks(getFarmId(req)!, uuid.parse(req.params.id)));
+}, 'Failed to load the planned works'));
+
+router.post('/works', route(async (req, res) => {
+  await requireManager(req);
+  const input = z.object({ kind: z.enum(WORKS_KINDS), ...worksFields }).parse(req.body);
+  const { farmId, userId } = ctx(req);
+  res.status(201).json(await createWorks(farmId, userId, input));
+}, 'Failed to save the planned works'));
+
+router.patch('/works/:id', route(async (req, res) => {
+  await requireManager(req);
+  const input = z.object(worksFields).partial().parse(req.body);
+  res.json(await updateWorks(getFarmId(req)!, uuid.parse(req.params.id), input));
+}, 'Failed to change the planned works'));
+
+router.delete('/works/:id', route(async (req, res) => {
+  await requireManager(req);
+  res.json(await cancelWorks(getFarmId(req)!, uuid.parse(req.params.id)));
+}, 'Failed to cancel the planned works'));
+
+// POST /api/farm-map/works/:id/job - put the plan on the Jobs board
+router.post('/works/:id/job', route(async (req, res) => {
+  await requireManager(req);
+  const input = z.object({ dueDate: day.optional().nullable() }).parse(req.body ?? {});
+  const { farmId, userId } = ctx(req);
+  res.status(201).json(await makeJob(farmId, userId, uuid.parse(req.params.id), input));
+}, 'Failed to make the job'));
+
+// POST /api/farm-map/works/:id/split - try a planned split again (e.g. after unlocking the paddocks layer)
+router.post('/works/:id/split', route(async (req, res) => {
+  await requireManager(req);
+  const { farmId, userId } = ctx(req);
+  res.json(await retrySplit(farmId, userId, uuid.parse(req.params.id)));
+}, 'Failed to split the paddock'));
+
+// ----- The map as a dashboard (build guide M4) -----
+
+// GET /api/farm-map/dashboard/:layer?season=2026/27 - each paddock's value for a colour layer, from records
+router.get('/dashboard/:layer', route(async (req, res) => {
+  const layer = z.enum(DASHBOARD_LAYERS).parse(req.params.layer);
+  const season = z.string().regex(/^\d{4}\/\d{2}$/, 'Season must look like 2026/27').optional().parse(req.query.season || undefined);
+  res.json(await dashboardLayer(getFarmId(req)!, layer, { season }));
+}, 'Failed to colour the paddocks'));
 
 export default router;
