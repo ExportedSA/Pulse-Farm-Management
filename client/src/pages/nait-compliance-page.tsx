@@ -21,6 +21,7 @@ import {
   FileText, Users, Loader2, ChevronRight, AlertCircle, Settings
 } from "lucide-react";
 import type { Animal } from "@shared/schema";
+import { ScanToAdd } from "@/components/animals/ScanToAdd";
 
 interface NaitRecord {
   id: string;
@@ -567,6 +568,12 @@ export default function NaitCompliancePage() {
 
         {/* Unregistered Tab */}
         <TabsContent value="unregistered" className="space-y-4">
+          {/* Scanning a tag picks the animal for registering (build guide A1) */}
+          <ScanToAdd id="nait-scan" className="max-w-sm" label="Scan tags to choose animals" onAnimal={a => {
+            if (!unregisteredAnimals.some(u => u.id === a.id)) { toast(`${a.label} isn't waiting to be registered`); return; }
+            setSelectedAnimals(prev => prev.includes(a.id) ? prev : [...prev, a.id]);
+            toast.success(`${a.label} chosen`);
+          }} />
           <div className="flex items-center justify-between">
             <div className="relative flex-1 max-w-sm">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />

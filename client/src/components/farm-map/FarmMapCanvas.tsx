@@ -9,7 +9,7 @@ import { DEFAULT_CENTER } from "@/components/records/AreaDrawer";
 import { poiType } from "@shared/safety";
 import { assetType } from "@shared/map-assets";
 
-export type Selection = { type: "paddock" | "feature" | "record" | "exclusion" | "zone" | "job" | "hazard" | "equipment" | "works"; id: string };
+export type Selection = { type: "paddock" | "feature" | "record" | "exclusion" | "zone" | "job" | "hazard" | "equipment" | "works" | "mob"; id: string };
 
 // Extra shapes drawn over the map (exclusions, plan zones, gaps, overlaps); selectable when sel is set
 export interface Overlay {
@@ -27,6 +27,8 @@ export interface Overlay {
   radiusM?: number | null;
   // The label shows only while map labels are switched on
   labelWithToggle?: boolean;
+  // A badge that can be tapped and dragged (a mob onto another paddock): see onOverlayDrop
+  draggable?: boolean;
 }
 export type DrawShape = "Polygon" | "Line" | "Marker" | "Circle" | "Rectangle";
 export type Mode =
@@ -73,6 +75,8 @@ interface Props {
   onSplitLine: (line: GeoJSON.LineString) => void;
   onMove: (view: { lat: number; lng: number; zoom: number }) => void;
   onAttribution: (text: string) => void;
+  // A draggable badge was dropped here
+  onOverlayDrop?: (overlay: Overlay, lngLat: [number, number]) => void;
 }
 
 const HIGHLIGHT = "#ffd43b";
@@ -253,7 +257,18 @@ export function FarmMapCanvas(props: Props) {
       if (o.marker && o.geometry.type === "Point") {
         const [lng, lat] = o.geometry.coordinates;
         if (o.radiusM) group.addLayer(L.circle([lat, lng], { ...o.style, radius: o.radiusM, interactive: false }));
-        const m = L.marker([lat, lng], { icon: markIcon(o.marker.text, o.marker.colour, { hazard: o.marker.hazard, selected }), interactive: false, keyboard: false });
+        const drag = !!o.draggable && mode.kind === "view";
+        const m = L.marker([lat, lng], {
+          icon: markIcon(o.marker.text, o.marker.colour, { hazard: o.marker.hazard, selected }),
+          interactive: drag, draggable: drag, keyboard: false, zIndexOffset: drag ? 1000 : 0,
+        });
+        if (drag) {
+          m.on("click", () => { if (o.sel) propsRef.current.onPick(o.sel); });
+          m.on("dragend", () => {
+            const at = m.getLatLng();
+            propsRef.current.onOverlayDrop?.(o, [at.lng, at.lat]);
+          });
+        }
         if (showLabel) m.bindTooltip(esc(o.label!), { permanent: true, direction: "right", offset: [12, 0], className: "mark-label" });
         group.addLayer(m);
         continue;

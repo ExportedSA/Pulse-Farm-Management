@@ -46,6 +46,7 @@ import VisitorPortalPage from "@/pages/visitor-portal";
 import OperationsPage from "@/pages/operations-page";
 import VehicleRegistryPage from "@/pages/vehicle-registry-page";
 import StockReconciliationPage from "@/pages/stock-reconciliation-page";
+import AnimalEventsPage from "@/pages/animal-events-page";
 import StockSeasonReportPage from "@/pages/stock-season-report-page";
 import FinancialPage from "@/pages/financial-page";
 import MilkProductionPage from "@/pages/milk-production-page";
@@ -173,6 +174,7 @@ function Router() {
         <Route path="/app/treatments/:section?" component={Home} />
         <Route path="/app/batch-treatment" component={BatchTreatmentPage} />
         <Route path="/app/import" component={CSVImportPage} />
+        <Route path="/app/animals-in-out" component={AnimalEventsPage} />
         <Route path="/app/stock-reconciliation" component={StockReconciliationPage} />
         <Route path="/app/stock-reconciliation/seasons/:id/report" component={StockSeasonReportPage} />
         <Route path="/app/groups" component={GroupsManagement} />

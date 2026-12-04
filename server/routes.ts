@@ -70,6 +70,8 @@ import stockReconRouter from "./routes/stock-recon";
 import paddockMapRouter from "./routes/paddock-map";
 import healthReportsRouter from "./routes/health-reports";
 import farmMapRouter from "./routes/farm-map";
+import mobMovesRouter from "./routes/mob-moves";
+import animalEventsRouter from "./routes/animal-events";
 import { catalogueRouter, applicationsRouter, docketsRouter, restrictionsRouter, activityReportsRouter } from "./routes/applications";
 import { tagsRouter, attachmentsRouter, searchRouter } from "./routes/farm-data";
 import animalTagsRouter from "./routes/animal-tags";
@@ -207,6 +209,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use("/api/paddock-map", requireAuth, paddockMapRouter);
   app.use("/api/health-reports", requireAuth, healthReportsRouter);
   app.use("/api/farm-map", requireAuth, farmMapRouter);
+  app.use("/api/mob-moves", requireAuth, mobMovesRouter);
+  app.use("/api/animal-events", requireAuth, animalEventsRouter);
   app.use("/api/catalogue", requireAuth, catalogueRouter);
   app.use("/api/applications", requireAuth, applicationsRouter);
   app.use("/api/dockets", requireAuth, docketsRouter);

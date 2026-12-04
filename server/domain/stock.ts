@@ -38,7 +38,7 @@ export interface MovementInput {
 export interface AsdInput { asdNumber?: string | null; otherParty?: string | null; otherPartyNait?: string | null }
 
 // Today on the farm's clock
-async function farmToday(farmId: string): Promise<string> {
+export async function farmToday(farmId: string): Promise<string> {
   const [farm] = await db.select({ timezone: farms.timezone }).from(farms).where(eq(farms.id, farmId));
   return new Intl.DateTimeFormat('en-CA', { timeZone: farm?.timezone || 'Pacific/Auckland' }).format(new Date());
 }

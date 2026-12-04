@@ -40,6 +40,8 @@ import { ACTIVITY_LABELS, WORK_ACTIVITIES, jobsApi, type Activity, type Job, typ
 import { isView, lastViewKey, startView, type View } from "@/components/farm-map/startView";
 import { AssetMenu, AssetPanel, EquipmentPanel, MachinePicker, equipmentOverlays } from "@/components/farm-map/AssetPanels";
 import { ASSET_TYPES, assetType as assetTypeOf } from "@shared/map-assets";
+import { MobPanel, MobsList, PaddockGrazing, mobOverlays, paddockAt } from "@/components/farm-map/MobPanels";
+import { MOBS_KEY, mobApi } from "@/lib/mob-moves";
 import { WorksList, WorksPanel, WorksPlanForm, newWorksDraft, worksOverlays, worksPreviewOverlays, type WorksDraft } from "@/components/farm-map/WorksPanels";
 
 const DRAFT_KEY = "pulse-farm-map-draft";
@@ -187,6 +189,10 @@ export default function FarmMapPage() {
   const records = useMemo(() => (recordData?.features ?? []).filter((f: any) => !f.properties.applicationId)
     .map((f: any) => ({ id: f.id ?? f.properties.id, geometry: f.geometry, properties: f.properties })), [recordData]);
   const { data: works = [] } = useQuery({ queryKey: WORKS_KEY, queryFn: worksApi.list });
+  // Mobs on the map (build guide A4): a badge dragged onto a paddock proposes the move until confirmed
+  const { data: mobs = [] } = useQuery({ queryKey: MOBS_KEY, queryFn: mobApi.list });
+  const [proposedMove, setProposedMove] = useState<{ mobId: string; toPastureId: string } | null>(null);
+  const [dropRev, setDropRev] = useState(0);
   const { data: dashboard } = useQuery({
     queryKey: ["/api/farm-map/dashboard", colourBy, season],
     queryFn: () => dashboardApi.layer(colourBy as DashboardLayer, colourBy === "nitrogen" ? season : undefined),
@@ -212,10 +218,16 @@ export default function FarmMapPage() {
       key: `import-${n}`, geometry: i.geometry, rank: 9, label: i.name ?? undefined,
       style: { color: "#22b8cf", weight: 3, dashArray: "6 4", fillColor: "#22b8cf", fillOpacity: 0.2 },
     }));
+    out.push(...mobOverlays(state, mobs, canReportHazard, proposedMove));
     const draftShape = exclusionDraft ? (preview ?? exclusionPreview(state, exclusionDraft, 0) ?? exclusionDraft.geometry ?? null) : preview;
     if (draftShape) out.push({ key: "preview", geometry: draftShape, rank: 9, style: { color: "#e03131", weight: 2, dashArray: "6 4", fillColor: "#e03131", fillOpacity: 0.3 } });
     return out;
-  }, [state, openPlan, exclusionDraft, preview, jobs, jobDraft, openJob, importPreview, works, worksDraft, worksPreview, colourBy, dashboard]);
+  }, [state, openPlan, exclusionDraft, preview, jobs, jobDraft, openJob, importPreview, works, worksDraft, worksPreview, colourBy, dashboard, mobs, proposedMove, dropRev, canReportHazard]);
+
+  // A proposed mob move is dropped once that mob is no longer the one open
+  useEffect(() => {
+    if (proposedMove && !(selection?.type === "mob" && selection.id === proposedMove.mobId)) setProposedMove(null);
+  }, [selection]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A link from the hazard register opens that hazard (?hazard=<id>), or starts placing it (&place=1)
   const linked = useRef(false);
@@ -630,6 +642,18 @@ export default function FarmMapPage() {
             editRevision={editRevision} focus={focus} initialView={lastView} showLabels={showLabels}
             onPick={onPick} onDrawn={onDrawn} onEditChange={onEditChange} onMeasure={setMeasure}
             onSplitLine={onSplitLine} onMove={setMapView} onAttribution={setAttribution}
+            onOverlayDrop={(o, lngLat) => {
+              setDropRev(r => r + 1); // the badge goes back where it belongs unless the move is proposed
+              if (o.sel?.type !== "mob") return;
+              const mob = mobs.find(m => m.id === o.sel!.id);
+              const to = paddockAt(state, lngLat);
+              if (!mob) return;
+              if (!to) return void toast.error("Drop the mob on a paddock");
+              if (to.id === (proposedMove?.mobId === mob.id ? proposedMove.toPastureId : mob.pastureId)) return;
+              if (to.id === mob.pastureId) { setProposedMove(null); return; }
+              setProposedMove({ mobId: mob.id, toPastureId: to.id });
+              onPick({ type: "mob", id: mob.id });
+            }}
           />
           {/* Toolbar */}
           <div className="absolute left-14 top-2 z-[500] flex flex-wrap gap-1 rounded-lg bg-background/95 p-1 shadow-md max-w-[calc(100%-4.5rem)]">
@@ -821,6 +845,11 @@ export default function FarmMapPage() {
           ) : selection?.type === "works" ? (
             <WorksPanel key={selection.id} id={selection.id} canEdit={canEdit} canFinish={canEdit} onPreview={setWorksPreview}
               onClose={() => { setSelection(null); setWorksPreview(null); }} />
+          ) : selection?.type === "mob" && mobs.find(m => m.id === selection.id) ? (
+            <MobPanel key={selection.id} mob={mobs.find(m => m.id === selection.id)!} state={state} canMove={canReportHazard}
+              proposedTo={proposedMove?.mobId === selection.id ? proposedMove.toPastureId : null}
+              onProposed={to => setProposedMove(to ? { mobId: selection.id, toPastureId: to } : null)}
+              onClose={() => { setSelection(null); setProposedMove(null); }} />
           ) : selectedPaddock ? (
             <>
             {colourBy && dashboard && (
@@ -841,6 +870,7 @@ export default function FarmMapPage() {
               onAddJob={activity => startJob({ activity, lines: selectedPaddock.geometry ? [lineFor(selectedPaddock.id)] : [] })}
               onOpenJob={id => { setJobId(id); setSelection({ type: "job", id }); }}
             />
+            <PaddockGrazing key={selectedPaddock.id} pastureId={selectedPaddock.id} />
             </>
           ) : selectedHazard ? (
             <HazardPanel key={selectedHazard.id} hazard={selectedHazard} canManage={canEdit} canReport={canReportHazard}
@@ -880,6 +910,7 @@ export default function FarmMapPage() {
               ) : (
                 <p className="text-muted-foreground">Tap a paddock to see its activity. Owners and managers can change the map.</p>
               )}
+              <MobsList mobs={mobs} onOpen={id => { onPick({ type: "mob", id }); const m = mobs.find(x => x.id === id); goTo(state.paddocks.find(p => p.id === m?.pastureId)?.geometry); }} />
               <WorksList works={works} onOpen={id => { onPick({ type: "works", id }); goTo(works.find(w => w.id === id)?.geometry); }} />
               {state.paddocks.some(p => !p.geometry) && canEdit && (
                 <div className="space-y-1">

@@ -1573,7 +1573,8 @@ export const animalGroupMembers = pgTable('animal_group_members', {
 export const pastureMovements = pgTable('pasture_movements', {
   id: uuid('id').primaryKey().defaultRandom(),
   farmId: uuid('farm_id').references(() => farms.id), // filled from its parent by the database
-  animalId: uuid('animal_id').references(() => animals.id, { onDelete: 'cascade' }).notNull(),
+  // Empty on a mob's stay (migration 0044): the mob, its head count and class are kept instead
+  animalId: uuid('animal_id').references(() => animals.id, { onDelete: 'cascade' }),
   fromPastureId: uuid('from_pasture_id').references(() => pastures.id),
   toPastureId: uuid('to_pasture_id').references(() => pastures.id).notNull(),
   movedAt: timestamp('moved_at').defaultNow().notNull(),
@@ -1581,6 +1582,12 @@ export const pastureMovements = pgTable('pasture_movements', {
   reason: text('reason'),
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+  // Mob moves (build guide A4): the stay row has the mob and no animal; its animals' rows link to it
+  groupId: uuid('group_id').references(() => animalGroups.id),
+  stayId: uuid('stay_id'),
+  headCount: integer('head_count'),
+  stockClass: varchar('stock_class', { length: 80 }),
+  leftAt: timestamp('left_at'),
 });
 
 // Pasture Health Records (Phase 5.3: Health Tracking History)

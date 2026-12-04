@@ -3,6 +3,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertAnimalTreatmentSchema, type InsertAnimalTreatment, type User, type Product, type Condition, type AnimalTreatment, type ProductBatch, type Animal } from "@shared/schema";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ScanToAdd } from "@/components/animals/ScanToAdd";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -906,6 +907,12 @@ export default function AnimalTreatmentForm({
                     <div className="space-y-3">
                       <FormLabel>Select Animals *</FormLabel>
 
+                      {/* Scanning tags, one after another (build guide A1) */}
+                      <ScanToAdd id="treat-scan" label="Scan tags" onAnimal={a => {
+                        if (selectedAnimals.includes(a.id)) toast(`${a.label} is already in the list`);
+                        addAnimals([a.id]);
+                      }} />
+
                       {/* Bulk entry: a whole group, or a batch of cow numbers */}
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div className="space-y-1">
@@ -1043,6 +1050,14 @@ export default function AnimalTreatmentForm({
                   ) : (
                     <>
                       {/* Single Animal - Original UI */}
+                      {!prefillTreatment && (
+                        <ScanToAdd id="treat-scan-one" label="Scan the tag" onAnimal={a => {
+                          setUseBirthId(false);
+                          form.setValue("useBirthId", false);
+                          // The cow number, as if typed: it's matched to the animal on saving
+                          form.setValue("cowId", a.visualId ?? a.label, { shouldValidate: true });
+                        }} />
+                      )}
                       {!prefillTreatment && (
                         <div className="flex items-center gap-4">
                           <Button

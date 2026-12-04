@@ -21,6 +21,7 @@ import {
   Plus, Minus, AlertTriangle, ArrowRight, Loader2
 } from "lucide-react";
 import type { Animal, Product, Condition, AnimalGroup, User, ProductBatch } from "@shared/schema";
+import { ScanToAdd } from "@/components/animals/ScanToAdd";
 
 export default function BatchTreatmentPage() {
   const { user } = useAuth();
@@ -330,6 +331,12 @@ export default function BatchTreatmentPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {/* Scanning tags adds the animals, whichever way the rest are chosen (build guide A1) */}
+            <ScanToAdd id="batch-scan" onAnimal={a => {
+              if (selectedAnimals.includes(a.id)) { toast(`${a.label} is already selected`); return; }
+              setSelectedAnimals(prev => prev.includes(a.id) ? prev : [...prev, a.id]);
+              toast.success(`${a.label} added`);
+            }} />
             {/* Selection Method Tabs */}
             <Tabs value={selectionMethod} onValueChange={(v) => setSelectionMethod(v as any)}>
               <TabsList>

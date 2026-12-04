@@ -23,6 +23,7 @@ import {
   ClipboardList, Trash2
 } from "lucide-react";
 import type { Animal, WeightRecord, AnimalGroup } from "@shared/schema";
+import { ScanToAdd } from "@/components/animals/ScanToAdd";
 
 interface WeightStats {
   totalRecords: number;
@@ -247,11 +248,11 @@ export default function WeightGrowthTrackingPage() {
   };
 
   // Add animal to batch
+  // (from the latest list: scans can arrive faster than the page redraws)
   const addToBatch = (animalId: string) => {
-    if (batchForm.records.some(r => r.animalId === animalId)) return;
-    setBatchForm({
-      ...batchForm,
-      records: [...batchForm.records, { animalId, weight: "", bcs: "" }],
+    setBatchForm(prev => prev.records.some(r => r.animalId === animalId) ? prev : {
+      ...prev,
+      records: [...prev.records, { animalId, weight: "", bcs: "" }],
     });
   };
 
@@ -285,7 +286,7 @@ export default function WeightGrowthTrackingPage() {
   // Get animal name
   const getAnimalName = (animalId: string) => {
     const animal = animals.find(a => a.id === animalId);
-    return animal?.cowId || animal?.naitTag || animalId.slice(0, 8);
+    return animal?.visualId || animal?.cowId || animal?.naitTag || animalId.slice(0, 8);
   };
 
   // Group records by animal
@@ -722,6 +723,7 @@ export default function WeightGrowthTrackingPage() {
             <DialogDescription>Add a new weight measurement</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            <ScanToAdd id="weigh-scan-one" label="Scan the tag" onAnimal={a => setRecordForm(f => ({ ...f, animalId: a.id }))} />
             <div>
               <Label>Animal *</Label>
               <Select
@@ -826,6 +828,7 @@ export default function WeightGrowthTrackingPage() {
               </div>
             </div>
 
+            <ScanToAdd id="weigh-scan" label="Scan tags to add animals" onAnimal={a => addToBatch(a.id)} />
             <div>
               <Label>Add Animals</Label>
               <Select onValueChange={addToBatch}>

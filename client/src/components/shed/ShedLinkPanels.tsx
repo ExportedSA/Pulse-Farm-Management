@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { ScanToAdd } from "@/components/animals/ScanToAdd";
 
 type Lane = "LEFT" | "RIGHT" | "STRAIGHT";
 type Condition = "milk_withholding" | "dose_due" | "in_group" | "heat" | "cow_numbers";
@@ -236,6 +237,14 @@ export function DraftRulesPanel() {
                 <Label htmlFor="rule-cows">Cow numbers</Label>
                 <Textarea id="rule-cows" value={form.cowNumbers} onChange={e => setForm({ ...form, cowNumbers: e.target.value })}
                   placeholder="Separate with spaces, commas or new lines" />
+                {/* A scanned tag adds the cow's number (build guide A1) */}
+                <ScanToAdd id="rule-scan" label="Or scan tags" onAnimal={a => {
+                  if (!a.visualId) { toast.error(`${a.label} has no cow number to draft by`); return; }
+                  setForm(f => {
+                    const have = f.cowNumbers.split(/[\s,]+/).filter(Boolean);
+                    return have.includes(a.visualId!) ? f : { ...f, cowNumbers: [...have, a.visualId!].join(", ") };
+                  });
+                }} />
               </div>
             )}
             <div className="grid grid-cols-2 gap-4">

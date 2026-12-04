@@ -43,6 +43,7 @@ const menuItems = [
     subItems: [
       { title: "All Animals", url: "/app/animals" },
       { title: "Groups", url: "/app/groups" },
+      { title: "In and out", url: "/app/animals-in-out" },
       { title: "Weights", url: "/app/weight-growth" },
       { title: "Stock Reconciliation", url: "/app/stock-reconciliation" },
       { title: "Import CSV", url: "/app/import" },
