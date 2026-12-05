@@ -16,6 +16,7 @@ import { db } from '../db';
 import { animalGroupMembers, animalGroups, animals, mortalityRecords, naitQueue, stockTransactions } from '@shared/schema';
 import { ARRIVALS, DEPARTURES, DEPARTURE_STATUS, STOCK_CLASSES, UNCLASSIFIED, classFor, normaliseTag, type Arrival, type Departure } from '@shared/stock';
 import { balanceDateOf, farmToday, syncAnimalMovements } from './stock';
+import { eventDeadline, naitRules, syncNaitQueue } from './nait';
 
 export class AnimalEventError extends Error {
   constructor(message: string, public status = 400, public details?: unknown) { super(message); }
@@ -129,6 +130,7 @@ export async function recordDeparture(farmId: string, userId: string, input: Dep
 
   const ids = Array.from(new Set(input.animalIds));
   const eventKey = `${input.kind}:${input.date}`;
+  const deadline = eventDeadline(input.kind, input.date, await naitRules(farmId));
   const result = await db.transaction(async tx => {
     const herd = await tx.select().from(animals)
       .where(and(eq(animals.farmId, farmId), inArray(animals.id, ids), isNull(animals.deletedAt))).for('update');
@@ -161,7 +163,7 @@ export async function recordDeparture(farmId: string, userId: string, input: Dep
     }
     // A NAIT action per animal, once per event
     const queued = await tx.insert(naitQueue).values(herd.map(a => ({
-      farmId, animalId: a.id, actionType: naitAction(input.kind), status: 'pending',
+      farmId, animalId: a.id, actionType: naitAction(input.kind), ...deadline, eventDate: input.date, responsibleUserId: userId,
       payload: {
         eventKey, event: input.kind, direction: 'out', date: input.date,
         otherParty: input.otherParty?.trim() || null, otherPartyNait, asdNumber: input.asdNumber?.trim() || null,
@@ -177,6 +179,8 @@ export async function recordDeparture(farmId: string, userId: string, input: Dep
     otherParty: input.otherParty?.trim() || null, otherPartyNait, asdNumber: input.asdNumber?.trim() || null,
     notes: input.notes?.trim() || null, incoming: false, buyer: input.kind === 'sale',
   });
+  // Each NAIT action's due date, from the farm's NAIT rules (C1)
+  await syncNaitQueue(farmId);
   return {
     event: input.kind, date: input.date, movementId,
     recorded: result.leaving.length, alreadyRecorded: result.repeat.length, naitQueued: result.queued,
@@ -255,6 +259,7 @@ export async function recordArrival(farmId: string, userId: string, input: Arriv
   if (problems.length) throw new AnimalEventError('Some animals need fixing', 400, problems);
 
   const eventKey = `${input.kind}:${input.date}`;
+  const deadline = eventDeadline(input.kind, input.date, await naitRules(farmId));
   const result = await db.transaction(async tx => {
     // One arrival save at a time per farm, so two phones sending the same save don't both add animals
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`arrival:${farmId}`}))`);
@@ -287,7 +292,7 @@ export async function recordArrival(farmId: string, userId: string, input: Arriv
     }))).returning() : [];
     const all = [...created, ...repeat];
     const queued = await tx.insert(naitQueue).values(all.map(a => ({
-      farmId, animalId: a.id, actionType: naitAction(input.kind), status: 'pending',
+      farmId, animalId: a.id, actionType: naitAction(input.kind), ...deadline, eventDate: input.date, responsibleUserId: userId,
       payload: {
         eventKey, event: input.kind, direction: 'in', date: input.date,
         otherParty: input.otherParty?.trim() || null, otherPartyNait, asdNumber: input.asdNumber?.trim() || null,
@@ -301,6 +306,7 @@ export async function recordArrival(farmId: string, userId: string, input: Arriv
     otherParty: input.otherParty?.trim() || null, otherPartyNait, asdNumber: input.asdNumber?.trim() || null,
     notes: input.notes?.trim() || null, incoming: true, seller: input.kind === 'purchase',
   });
+  await syncNaitQueue(farmId);
   return {
     event: input.kind, date: input.date, movementId,
     recorded: result.created.length, alreadyRecorded: result.repeat.length, naitQueued: result.queued,

@@ -78,7 +78,6 @@ import animalTagsRouter from "./routes/animal-tags";
 // Phase overlay routes
 import milkRouter from "./milk-routes";
 import financialRouter from "./financial-routes";
-import naitCoreRouter from "./routes/nait.core";
 import { z } from "zod";
 import {
   insertUserSchema,
@@ -225,7 +224,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(animalTagsRouter);
 
   // ===== PHASE OVERLAY: NAIT CORE =====
-  app.use("/api/nait/core", requireAuth, naitCoreRouter);
 
   // ===== MOBILE & FIELD FEATURES =====
   app.use("/api/mobile", requireAuth, mobileFeaturesRouter);

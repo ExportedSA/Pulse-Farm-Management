@@ -1286,12 +1286,22 @@ export const naitQueue = pgTable('nait_queue', {
   id: uuid('id').primaryKey().defaultRandom(),
   farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
   animalId: uuid('animal_id').references(() => animals.id),
-  actionType: varchar('action_type', { length: 50 }).notNull(), // 'register', 'transfer', 'death', etc.
+  actionType: varchar('action_type', { length: 50 }).notNull(), // shared/nait-rules.ts NAIT_ACTIONS (and older 'tag_change')
   payload: jsonb('payload').notNull(),
-  status: varchar('status', { length: 50 }).default('pending').notNull(),
+  status: varchar('status', { length: 50 }).default('pending').notNull(), // shared/nait-rules.ts NAIT_STATUSES
   attempts: integer('attempts').default(0).notNull(),
   lastAttempt: timestamp('last_attempt'),
   errorMessage: text('error_message'),
+  // Deadlines and sending (migration 0046, build guide C1)
+  eventDate: date('event_date'),
+  dueOn: date('due_on'), // the last day to do it
+  responsibleUserId: uuid('responsible_user_id').references(() => users.id),
+  exportedAt: timestamp('exported_at'),
+  exportBatchId: uuid('export_batch_id'),
+  sentAt: timestamp('sent_at'),
+  sentBy: uuid('sent_by').references(() => users.id),
+  confirmation: varchar('confirmation', { length: 200 }), // NAIT's reference
+  overdueNotifiedAt: timestamp('overdue_notified_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

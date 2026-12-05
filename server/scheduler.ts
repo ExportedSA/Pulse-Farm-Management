@@ -1,6 +1,7 @@
 import { runComplianceChecks, getComplianceSummary } from './domain/complianceChecks';
 import logger from './config/logger';
 import { runJobReminders } from './domain/job-reminders';
+import { runNaitReminders } from './domain/nait';
 import { syncCowCounts } from './domain/billing';
 import { systemDb, withFarmDb } from './db';
 import { farms } from '@shared/schema';
@@ -185,7 +186,11 @@ export function initializeScheduler(): void {
   startComplianceScheduler(interval, true);
 
   // Job reminders: check every 15 minutes (each message only ever goes once)
-  const remind = () => runJobReminders().catch(error => logger.error({ error }, 'Job reminders failed'));
+  // NAIT actions past their deadline alert the owners and the person responsible (once each)
+  const remind = () => Promise.all([
+    runJobReminders().catch(error => logger.error({ error }, 'Job reminders failed')),
+    runNaitReminders().catch(error => logger.error({ error }, 'NAIT reminders failed')),
+  ]);
   jobReminderStart = setTimeout(remind, 60 * 1000);
   jobReminderInterval = setInterval(remind, 15 * 60 * 1000);
 

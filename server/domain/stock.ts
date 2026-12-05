@@ -888,10 +888,10 @@ export async function naitCheck(farmId: string, seasonId?: string) {
   for (const l of lines) {
     const arrival = l.type === 'purchase' || l.type === 'transfer_in';
     const sent = queue.filter(q => q.animalId === l.animalId && (arrival ? ['movement', 'transfer_in'] : ['death']).includes(q.actionType));
-    if (sent.some(q => q.status === 'completed')) continue;
+    if (sent.some(q => q.status === 'sent' || q.status === 'by_processor')) continue;
     missing.push({
       animalId: l.animalId!, animal: names.get(l.animalId!) ?? 'animal', type: l.type, date: l.date,
-      naitStatus: sent.some(q => q.status === 'pending') ? 'waiting to send' : sent.some(q => q.status === 'failed') ? 'failed to send' : 'not recorded',
+      naitStatus: sent.some(q => q.status === 'pending' || q.status === 'exported') ? 'waiting to send' : sent.some(q => q.status === 'failed') ? 'failed to send' : 'not recorded',
     });
   }
 
