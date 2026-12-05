@@ -29,7 +29,6 @@ import animalsRouter from "./routes/animals";
 import farmEquipmentRouter from "./routes/farmEquipment";
 import summaryRouter from "./routes/summary";
 import budgetingRouter from "./budgeting-routes";
-import nzfapRouter from "./nzfap-routes";
 import weatherRouter from "./weather-routes";
 import staffRouter from "./routes/staff";
 import contractorsRouter from "./routes/contractors";
@@ -295,9 +294,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
   
   // Budgeting & Forecasting routes
   app.use("/api/budgeting", requireAuth, budgetingRouter);
-  
-  // NZFAP Compliance routes
-  app.use("/api/nzfap", requireAuth, nzfapRouter);
   
   // Weather Integration routes
   app.use("/api/weather", requireAuth, weatherRouter);

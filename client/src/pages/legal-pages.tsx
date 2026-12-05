@@ -141,7 +141,7 @@ export function TermsPage() {
         <li>Your farm's data belongs to you. We use it only to provide Pulse to you, as set out in our <a className="underline" href="/privacy">privacy policy</a>.</li>
         <li>A farm owner can download all of the farm's data at any time.</li>
         <li>
-          Pulse helps with records and compliance (for example NAIT, NZFAP and nitrogen limits) but does not replace your own
+          Pulse helps with records and compliance (for example NAIT and nitrogen limits) but does not replace your own
           obligations. Check what you submit to regulators, processors and auditors.
         </li>
       </ul>

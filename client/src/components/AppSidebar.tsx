@@ -139,7 +139,6 @@ const menuItems = [
     subItems: [
       { title: "Health & Safety", url: "/app/compliance" },
       { title: "NAIT", url: "/app/nait" },
-      { title: "NZFAP", url: "/app/nzfap-compliance" },
     ],
   },
   

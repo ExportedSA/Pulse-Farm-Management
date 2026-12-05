@@ -50,7 +50,6 @@ import AnimalEventsPage from "@/pages/animal-events-page";
 import StockSeasonReportPage from "@/pages/stock-season-report-page";
 import FinancialPage from "@/pages/financial-page";
 import MilkProductionPage from "@/pages/milk-production-page";
-import NZFAPCompliancePage from "@/pages/nzfap-compliance-page";
 import { ShedPage } from "@/pages/ShedPage";
 import JobsPage from "@/pages/jobs-page";
 import StaffManagementPage from "@/pages/staff-management-page";
@@ -216,7 +215,6 @@ function Router() {
         <Route path="/app/analytics" component={AnalyticsDashboard} />
         <Route path="/app/financial" component={FinancialPage} />
         <Route path="/app/milk-production" component={MilkProductionPage} />
-        <Route path="/app/nzfap-compliance" component={NZFAPCompliancePage} />
         <Route path="/app/nait-compliance" component={NaitCompliancePage} />
         <Route path="/app/shed" component={ShedPage} />
         <Route path="/app/settings" component={SettingsPage} />

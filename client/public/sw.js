@@ -26,7 +26,6 @@ const CACHEABLE_PATTERNS = [
   /^\/api\/integrations\/lic/,
   /^\/api\/integrations\/fonterra/,
   /^\/api\/benchmarking/,
-  /^\/api\/nzfap/,
   /^\/api\/groups/,
 ];
 
@@ -198,15 +197,6 @@ async function getOfflineResponse(request) {
         headers: { 'Content-Type': 'application/json' }
       });
     }
-  }
-  
-  // NZFAP standards offline response
-  if (url.pathname === '/api/nzfap/standards') {
-    const cachedData = await getOfflineData('nzfapStandards');
-    return new Response(JSON.stringify(cachedData), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' }
-    });
   }
   
   // Default offline response
