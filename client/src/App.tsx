@@ -84,6 +84,7 @@ import EquipmentMaintenancePage from "@/pages/EquipmentMaintenancePage";
 import EquipmentServiceHistoryPage from "@/pages/EquipmentServiceHistoryPage";
 import CompliancePackPage from "@/pages/compliance-pack-page";
 import FarmPlanPage from "@/pages/farm-plan-page";
+import LandPage from "@/pages/land-page";
 import FarmMapPage from "@/pages/farm-map-page";
 import FarmReportsPage from "@/pages/farm-reports-page";
 import JobPrintPage from "@/pages/job-print-page";
@@ -185,6 +186,7 @@ function Router() {
         <Route path="/app/pastures" component={PasturesList} />
         <Route path="/app/pasture-rotation" component={PastureRotationPlanner} />
         <Route path="/app/pasture-walk" component={PastureWalkPage} />
+        <Route path="/app/land" component={LandPage} />
         <Route path="/app/medicines" component={MedicinesInventory} />
         <Route path="/app/reproduction" component={ReproductionPlanner} />
         <Route path="/app/reproduction-management" component={ReproductionDashboardNew} />

@@ -345,7 +345,7 @@ export interface NaitAnimal { id: string; visualId?: string | null; birthDate?: 
 /** A tag or NAIT number as compared: letters and digits only, upper case */
 export const normaliseTag = (s: string | null | undefined) => (s ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "");
 
-function csvRows(text: string): string[][] {
+export function csvRows(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -375,7 +375,7 @@ function csvRows(text: string): string[][] {
   return rows;
 }
 
-const toIsoDate = (s: string) => {
+export const toIsoDate = (s: string) => {
   const nz = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
   if (nz) return `${nz[3]}-${nz[2].padStart(2, "0")}-${nz[1].padStart(2, "0")}`;
   const iso = s.match(/^\d{4}-\d{2}-\d{2}/);

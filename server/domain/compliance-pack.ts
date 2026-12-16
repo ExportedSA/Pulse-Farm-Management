@@ -642,7 +642,7 @@ function nitrogenYears(from: string, to: string) {
   return years;
 }
 
-const NES_F_SOURCE = 'Resource Management (National Environmental Standards for Freshwater) Regulations 2020: reg 32 '
+export const NES_F_SOURCE = 'Resource Management (National Environmental Standards for Freshwater) Regulations 2020: reg 32 '
   + '(the nitrogen cap: no more than 190 kg/ha/year, averaged over the land in pastoral use and on each hectare not growing '
   + 'annual forage crops), reg 33, and reg 36 (dairy farms report to the regional council by 31 July for the 12 months '
   + 'ending 30 June). legislation.govt.nz, version as at 8 October 2026.';

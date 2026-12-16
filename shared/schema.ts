@@ -1375,6 +1375,69 @@ export const farmPlanActions = pgTable('farm_plan_actions', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+// ===== LAND AND PASTURE (build guide L3, L5; migration 0050) =====
+
+// A crop or regrassing plan for a paddock: planned, sown, harvested, then finished (back in the
+// grazing rotation). While it's in the ground the paddock is out of the rotation and the wedge.
+export const paddockCrops = pgTable('paddock_crops', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  pastureId: uuid('pasture_id').references(() => pastures.id).notNull(),
+  kind: varchar('kind', { length: 10 }).default('crop').notNull(), // crop | regrass
+  crop: varchar('crop', { length: 120 }).notNull(),
+  cultivar: varchar('cultivar', { length: 120 }),
+  plannedSowing: date('planned_sowing'),
+  sownOn: date('sown_on'),
+  seedRateKgHa: numeric('seed_rate_kg_ha', { precision: 8, scale: 2 }),
+  cultivation: varchar('cultivation', { length: 200 }),
+  status: varchar('status', { length: 10 }).default('planned').notNull(), // planned | sown | harvested | finished | cancelled
+  returnedOn: date('returned_on'),
+  notes: text('notes'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+export type PaddockCrop = typeof paddockCrops.$inferSelect;
+
+export const cropHarvests = pgTable('crop_harvests', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  cropId: uuid('crop_id').references(() => paddockCrops.id, { onDelete: 'cascade' }).notNull(),
+  harvestedOn: date('harvested_on').notNull(),
+  amount: numeric('amount', { precision: 10, scale: 2 }).notNull(),
+  unit: varchar('unit', { length: 6 }).notNull(), // bales | t DM
+  kgDmPerBale: numeric('kg_dm_per_bale', { precision: 8, scale: 1 }),
+  notes: text('notes'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// The spray, fertiliser and other jobs that go with a crop
+export const paddockCropJobs = pgTable('paddock_crop_jobs', {
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  cropId: uuid('crop_id').references(() => paddockCrops.id, { onDelete: 'cascade' }).notNull(),
+  jobId: uuid('job_id').references(() => jobs.id, { onDelete: 'cascade' }).notNull(),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.cropId, table.jobId] }),
+}));
+
+// A lab soil test for a paddock or a block of paddocks, with each result as the lab reports it
+export const soilTests = pgTable('soil_tests', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  pastureIds: jsonb('pasture_ids').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+  sampledOn: date('sampled_on').notNull(),
+  lab: varchar('lab', { length: 120 }),
+  labRef: varchar('lab_ref', { length: 120 }),
+  depthMm: integer('depth_mm'),
+  results: jsonb('results').$type<{ test: string; value: number; unit: string | null }[]>().default(sql`'[]'::jsonb`).notNull(),
+  source: varchar('source', { length: 10 }).default('entered').notNull(), // entered | imported
+  fileName: varchar('file_name', { length: 255 }),
+  notes: text('notes'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export const naitQueue = pgTable('nait_queue', {
   id: uuid('id').primaryKey().defaultRandom(),
   farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
@@ -1691,6 +1754,9 @@ export const pastureMovements = pgTable('pasture_movements', {
   headCount: integer('head_count'),
   stockClass: varchar('stock_class', { length: 80 }),
   leftAt: timestamp('left_at'),
+  // A stay's covers (migration 0050), so a paddock grazed between walks still gives a growth rate (L1)
+  preGrazingCover: integer('pre_grazing_cover'),
+  postGrazingCover: integer('post_grazing_cover'),
 });
 
 // Pasture Health Records (Phase 5.3: Health Tracking History)

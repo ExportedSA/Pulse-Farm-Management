@@ -82,6 +82,17 @@ export default function PastureWalkPage() {
     effectiveArea: 0,        // Will be calculated from pastures
   });
   const [showMetricsSettings, setShowMetricsSettings] = useState(false);
+
+  // The farm's own targets (Growth, crops & feed budget page, build guide L1) replace the defaults above when they're set
+  const { data: savedTargets } = useQuery<{ targets: { preGrazingTarget: number; residualTarget: number; rotationDays: number } | null }>({
+    queryKey: ['/api/land/targets'],
+  });
+  useEffect(() => {
+    const t = savedTargets?.targets;
+    if (!t) return;
+    setFeedWedgeSettings(s => ({ ...s, preGrazingTarget: t.preGrazingTarget, postGrazingTarget: t.residualTarget }));
+    setFarmMetrics(m => ({ ...m, targetRotation: t.rotationDays }));
+  }, [savedTargets]);
   
   // Spring rotation planner settings
   const [rotationPlanner, setRotationPlanner] = useState({

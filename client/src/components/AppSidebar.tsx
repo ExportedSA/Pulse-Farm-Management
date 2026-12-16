@@ -98,6 +98,7 @@ const menuItems = [
     subItems: [
       { title: "All Pastures", url: "/app/pastures" },
       { title: "Pasture Walk", url: "/app/pasture-walk" },
+      { title: "Growth, crops & feed budget", url: "/app/land" },
       { title: "Rotation", url: "/app/pasture-rotation" },
     ],
   },

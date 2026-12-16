@@ -24,6 +24,7 @@ import jobsRouter from "./routes/jobs";
 import visitorRouter from "./visitor-routes";
 import { auditPacksRouter, auditShareRouter } from "./routes/audit-packs";
 import { farmPlanRouter } from "./routes/farm-plan";
+import { landRouter } from "./routes/land";
 import vehicleRouter from "./vehicle-routes";
 import mapRouter from "./map-routes";
 import rosterRouter from "./routes/roster";
@@ -300,6 +301,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // 12-month audit pack and the read-only links shared with auditors (build guide C5)
   app.use("/api/audit-packs", auditPacksRouter);
   app.use("/api/farm-plans", farmPlanRouter);
+  app.use("/api/land", landRouter);
   app.use("/api/audit-share", auditShareRouter);
 
   // Weather Integration routes

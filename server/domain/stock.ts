@@ -522,6 +522,11 @@ async function registerOn(farmId: string, day: string, balanceDate: string, herd
   return byClass;
 }
 
+/** The animal register on a day, by stock class (the feed budget's head counts, L6) */
+export async function registerByClass(farmId: string, day: string) {
+  return registerOn(farmId, day, await balanceDateOf(farmId));
+}
+
 async function mobsByClass(farmId: string) {
   const mobs = await db.select({
     id: animalGroups.id, name: animalGroups.name, stockClass: animalGroups.stockClass, headCount: animalGroups.headCount,
