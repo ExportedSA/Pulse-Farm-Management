@@ -605,6 +605,7 @@ export interface TwelveMonthPack {
   to: string;            // last day covered
   generatedAt: string;
   buildMs: number;
+  preparedFor?: string;  // who the farm built it for, e.g. a processor, the council or the bank
   sections: AuditSection[];
 }
 

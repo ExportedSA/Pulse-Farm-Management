@@ -5,18 +5,37 @@ import crypto from 'node:crypto';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db, systemDb } from '../db';
 import { auditLinks, auditLinkViews, auditPacks, users } from '@shared/schema';
-import { buildTwelveMonthPack, type TwelveMonthPack } from './compliance-pack';
+import { buildTwelveMonthPack, twelveMonthsTo, type TwelveMonthPack } from './compliance-pack';
+import { farmToday } from './stock';
 
 export class AuditError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
 
 export const MAX_LINK_DAYS = 90;
+/** Pulse's own limit on one pack's period, so it still builds well within a minute */
+export const MAX_PACK_DAYS = 3 * 366;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 
-export async function buildAndSavePack(farmId: string, userId: string) {
-  const pack = await buildTwelveMonthPack(farmId);
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+
+/**
+ * Builds a pack for any period (the last 12 months unless one is given) and whoever it's for,
+ * and saves it
+ */
+export async function buildAndSavePack(farmId: string, userId: string, options: { from?: string; to?: string; preparedFor?: string } = {}) {
+  const today = await farmToday(farmId);
+  let period: { from: string; to: string } | undefined;
+  if (options.from || options.to) {
+    if (!options.from || !options.to) throw new AuditError('Give both the first and the last day');
+    if (options.from > options.to) throw new AuditError('The first day must be on or before the last day');
+    if (options.to > today) throw new AuditError('The last day can’t be in the future');
+    if (daysBetween(options.from, options.to) > MAX_PACK_DAYS) throw new AuditError('A pack can cover up to 3 years');
+    period = { from: options.from, to: options.to };
+  }
+  const pack = await buildTwelveMonthPack(farmId, period ?? twelveMonthsTo(today));
+  if (options.preparedFor) pack.preparedFor = options.preparedFor;
   const [row] = await db.insert(auditPacks).values({
     farmId, periodFrom: pack.from, periodTo: pack.to, pack, buildMs: pack.buildMs, builtBy: userId,
   }).returning({ id: auditPacks.id, builtAt: auditPacks.builtAt });
@@ -24,7 +43,7 @@ export async function buildAndSavePack(farmId: string, userId: string) {
 }
 
 const summaryOf = (pack: TwelveMonthPack) => ({
-  from: pack.from, to: pack.to, buildMs: pack.buildMs,
+  from: pack.from, to: pack.to, buildMs: pack.buildMs, preparedFor: pack.preparedFor ?? null,
   sections: pack.sections.map(s => ({ key: s.key, title: s.title, rows: s.rows.length })),
 });
 
@@ -40,6 +59,7 @@ export async function listPacks(farmId: string) {
   const packs = await db.select({
     id: auditPacks.id, from: auditPacks.periodFrom, to: auditPacks.periodTo, buildMs: auditPacks.buildMs,
     builtAt: auditPacks.builtAt, builtBy: users.name,
+    preparedFor: sql<string | null>`${auditPacks.pack}->>'preparedFor'`,
     sections: sql<{ key: string; title: string; rows: number }[]>`(SELECT json_agg(json_build_object('key', s->>'key', 'title', s->>'title',
       'rows', jsonb_array_length(s->'rows'))) FROM jsonb_array_elements(${auditPacks.pack}->'sections') s)`,
   }).from(auditPacks).leftJoin(users, eq(users.id, auditPacks.builtBy))

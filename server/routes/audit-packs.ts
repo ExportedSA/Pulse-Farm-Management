@@ -10,7 +10,7 @@ import logger from '../config/logger';
 import { toCsv, type TwelveMonthPack } from '../domain/compliance-pack';
 import { packFileName, packPdf, packZip } from '../domain/audit-files';
 import {
-  AuditError, MAX_LINK_DAYS, buildAndSavePack, createLink, findLink, getPack, linkViews, listPacks, logView, revokeLink,
+  AuditError, MAX_LINK_DAYS, MAX_PACK_DAYS, buildAndSavePack, createLink, findLink, getPack, linkViews, listPacks, logView, revokeLink,
 } from '../domain/audit-share';
 
 const uuid = z.string().uuid();
@@ -64,11 +64,20 @@ auditPacksRouter.use(async (req, res, next) => {
 });
 
 auditPacksRouter.get('/', route(async (req, res) => {
-  res.json({ packs: await listPacks(getFarmId(req)!), maxLinkDays: MAX_LINK_DAYS });
+  res.json({ packs: await listPacks(getFarmId(req)!), maxLinkDays: MAX_LINK_DAYS, maxPackDays: MAX_PACK_DAYS });
 }, 'Failed to load audit packs'));
 
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Give dates as YYYY-MM-DD')
+  .refine(d => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d), 'That date doesn’t exist');
+
 auditPacksRouter.post('/', route(async (req, res) => {
-  res.status(201).json(await buildAndSavePack(getFarmId(req)!, getUserId(req)!));
+  const body = z.object({
+    from: day.optional(),
+    to: day.optional(),
+    preparedFor: z.string().trim().max(200, 'Keep who it’s for under 200 characters').optional()
+      .transform(v => (v ? v : undefined)),
+  }).parse(req.body ?? {});
+  res.status(201).json(await buildAndSavePack(getFarmId(req)!, getUserId(req)!, body));
 }, 'Failed to build the audit pack'));
 
 auditPacksRouter.get('/:id', route(async (req, res) => {

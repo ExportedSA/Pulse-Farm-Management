@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 
 interface Section { key: string; title: string; headers: string[]; rows: string[][]; note?: string; source?: string }
 interface SharedPack {
-  farmName: string | null; farmNait: string | null; from: string; to: string; generatedAt: string; buildMs: number;
+  farmName: string | null; farmNait: string | null; from: string; to: string; generatedAt: string; buildMs: number; preparedFor?: string;
   sharedWith: string; readOnly: true; sections: Section[];
 }
 
@@ -15,7 +15,7 @@ const longDay = (day: string) => {
 };
 
 /**
- * A farm's 12-month audit pack, opened from the link the farm shared with an auditor (no sign-in).
+ * A farm's audit pack, opened from the link the farm shared with an auditor (no sign-in).
  * Read-only: nothing here can change the farm's records. The farm can see each time it's opened.
  */
 export default function AuditSharePage() {
@@ -50,6 +50,7 @@ export default function AuditSharePage() {
         <h1 className="text-2xl font-bold text-pulse-forest">{data.farmName ?? "Farm"} audit pack</h1>
         <p className="text-sm text-muted-foreground">
           Records for {longDay(data.from)} to {longDay(data.to)}
+          {data.preparedFor ? ` · Prepared for ${data.preparedFor}` : ""}
           {data.farmNait ? ` · NAIT number ${data.farmNait}` : ""}
           {` · Built ${new Date(data.generatedAt).toLocaleString("en-NZ")}`}
         </p>
@@ -75,7 +76,7 @@ export default function AuditSharePage() {
           {s.note && <p className="text-sm text-muted-foreground">{s.note}</p>}
           {s.source && <p className="text-xs text-muted-foreground">Source: {s.source}</p>}
           {s.rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nothing recorded in these 12 months.</p>
+            <p className="text-sm text-muted-foreground">Nothing recorded in this period.</p>
           ) : (
             <div className="overflow-x-auto rounded-md border">
               <table className="w-full text-xs">

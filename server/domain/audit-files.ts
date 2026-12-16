@@ -1,4 +1,4 @@
-// The 12-month audit pack as files: one PDF to read or print, and a ZIP with a CSV per section
+// The audit pack (any period, 12 months by default) as files: one PDF to read or print, and a ZIP with a CSV per section
 // (build guide C5). Both are made from the saved pack, so they match what was built and shared.
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
@@ -53,6 +53,7 @@ export function packPdf(pack: TwelveMonthPack, sharedWith?: string): Buffer {
     pdfText(pack.farmName ?? ''),
     pack.farmNait ? `NAIT number ${pdfText(pack.farmNait)}` : '',
     `Records for ${period}`,
+    pack.preparedFor ? `Prepared for ${pdfText(pack.preparedFor)}` : '',
     `Built ${new Date(pack.generatedAt).toLocaleString('en-NZ', { timeZone: 'Pacific/Auckland' })} (in ${(pack.buildMs / 1000).toFixed(1)} s)`,
     sharedWith ? `Shared read-only with ${pdfText(sharedWith)}` : '',
   ].filter(Boolean);
@@ -85,7 +86,7 @@ export function packPdf(pack: TwelveMonthPack, sharedWith?: string): Buffer {
     }
     doc.setTextColor(0);
     if (section.rows.length === 0) {
-      doc.setFontSize(10).text('Nothing recorded in these 12 months.', margin, top + 5);
+      doc.setFontSize(10).text('Nothing recorded in this period.', margin, top + 5);
       continue;
     }
     autoTable(doc, {
@@ -127,6 +128,7 @@ export async function packZip(pack: TwelveMonthPack, sharedWith?: string): Promi
     pack.farmName ?? '',
     pack.farmNait ? `NAIT number ${pack.farmNait}` : '',
     `Records for ${pack.from} to ${pack.to}`,
+    pack.preparedFor ? `Prepared for ${pack.preparedFor}` : '',
     `Built ${pack.generatedAt}`,
     sharedWith ? `Shared read-only with ${sharedWith}` : '',
     '',

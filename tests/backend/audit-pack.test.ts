@@ -1,4 +1,4 @@
-// 12-month audit pack and auditor links (build guide C5).
+// Audit pack (any period, 12 months by default) and auditor links (build guide C5).
 //
 // Builds the real API in-process against the database in .env with two TEST farms. Checks: the pack
 // builds in under a minute with every section (treatments with milk and meat withholding,
@@ -166,6 +166,38 @@ describe.skipIf(!live)('12-month audit pack', { timeout: 90_000 }, () => {
     expect((await request(app).get(`/api/audit-packs/${packId}/pdf`).set(as(other))).status).toBe(404);
   });
 
+  it('builds for any period and whoever it’s for, and refuses periods that don’t make sense', async () => {
+    const res = await request(app).post('/api/audit-packs').set(as(owner))
+      .send({ from: addDays(today, -30), to: addDays(today, -10), preparedFor: 'TEST Processor' });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body).toMatchObject({ from: addDays(today, -30), to: addDays(today, -10), preparedFor: 'TEST Processor' });
+    const pack = (await request(app).get(`/api/audit-packs/${res.body.id}`).set(as(owner))).body;
+    const nutrients = pack.sections.find((s: any) => s.key === 'nutrients');
+    expect(nutrients.rows.some((r: string[]) => r.includes('TEST Urea'))).toBe(true);
+    const listed = (await request(app).get('/api/audit-packs').set(as(owner))).body;
+    expect(listed.packs.find((p: any) => p.id === res.body.id).preparedFor).toBe('TEST Processor');
+    expect(listed.maxPackDays).toBeGreaterThanOrEqual(3 * 365);
+    const zipRes = await request(app).get(`/api/audit-packs/${res.body.id}/zip`).set(as(owner)).buffer(true).parse(binary);
+    const about = await (await JSZip.loadAsync(zipRes.body as Buffer)).file('about.txt')!.async('string');
+    expect(about).toContain('Prepared for TEST Processor');
+    expect(about).toContain(`Records for ${addDays(today, -30)} to ${addDays(today, -10)}`);
+
+    // A period that ends before the fertiliser leaves it out
+    const before = await request(app).post('/api/audit-packs').set(as(owner)).send({ from: addDays(today, -60), to: addDays(today, -25) });
+    expect(before.status).toBe(201);
+    expect(before.body.preparedFor).toBeNull();
+    const earlier = (await request(app).get(`/api/audit-packs/${before.body.id}`).set(as(owner))).body;
+    expect(earlier.sections.find((s: any) => s.key === 'nutrients').rows.some((r: string[]) => r.includes('TEST Urea'))).toBe(false);
+
+    const bad = async (body: object) => (await request(app).post('/api/audit-packs').set(as(owner)).send(body));
+    expect((await bad({ from: addDays(today, -10), to: addDays(today, -20) })).status).toBe(400);
+    expect((await bad({ from: addDays(today, -10), to: addDays(today, 1) })).status).toBe(400);
+    expect((await bad({ from: addDays(today, -1200), to: today })).status).toBe(400);
+    expect((await bad({ from: addDays(today, -10) })).status).toBe(400);
+    expect((await bad({ from: '2026-02-30', to: '2026-03-10' })).status).toBe(400);
+    expect((await bad({ preparedFor: 'x'.repeat(201) })).status).toBe(400);
+  });
+
   it('an auditor’s link opens the pack read-only without signing in, and every open is logged', async () => {
     expect((await request(app).post(`/api/audit-packs/${packId}/links`).set(as(owner)).send({ label: 'TEST Auditor', days: 91 })).status).toBe(400);
     expect((await request(app).post(`/api/audit-packs/${packId}/links`).set(as(other)).send({ label: 'TEST', days: 7 })).status).toBe(404);
@@ -194,7 +226,7 @@ describe.skipIf(!live)('12-month audit pack', { timeout: 90_000 }, () => {
     expect(views.status).toBe(200);
     expect(views.body.map((v: any) => v.what).sort()).toEqual(['csv training', 'page', 'pdf']);
     const list = (await request(app).get('/api/audit-packs').set(as(owner))).body.packs;
-    expect(list[0].links[0]).toMatchObject({ label: 'TEST Auditor', state: 'open', views: 3 });
+    expect(list.find((p: any) => p.id === packId).links[0]).toMatchObject({ label: 'TEST Auditor', state: 'open', views: 3 });
     // Another farm can't see the views or turn the link off
     expect((await request(app).get(`/api/audit-packs/links/${linkId}/views`).set(as(other))).status).toBe(404);
     expect((await request(app).post(`/api/audit-packs/links/${linkId}/revoke`).set(as(other))).status).toBe(404);
