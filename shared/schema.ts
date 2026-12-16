@@ -1095,6 +1095,7 @@ export const pastures = pgTable('pastures', {
   notes: text('notes'),
   // Geospatial mapping fields
   boundaries: jsonb('boundaries'), // GeoJSON polygon data for paddock boundaries
+  mapStyle: jsonb('map_style'), // Its own colours on the farm map (e.g. from Google My Maps); null = the paddocks layer's
   centerLatitude: numeric('center_latitude', { precision: 10, scale: 8 }),
   centerLongitude: numeric('center_longitude', { precision: 11, scale: 8 }),
   pastureType: varchar('pasture_type', { length: 50 }).default('pasture').notNull(), // 'pasture', 'crop', 'fallow', 'native'

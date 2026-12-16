@@ -1,5 +1,5 @@
 // Farm map: data from /api/farm-map, basemaps, and reading/writing KML, KMZ and GeoJSON files
-import { parseMapFile, type ImportItem, type MapFile } from "./map-import";
+import { parseMapFile, type ImportItem, type MapFile, type ShapeStyle } from "./map-import";
 import JSZip from "jszip";
 
 export interface LayerStyle { color: string; fillColor: string; fillOpacity: number; weight: number; dashArray: string | null }
@@ -7,6 +7,8 @@ export interface MapLayer { id: string; key: string; name: string; kind: "system
 export interface MapPaddock {
   id: string; name: string; paddockNumber: number | null; recordedAreaHa: number | null; status: string | null;
   boundaryId: string | null; areaHa: number | null; boundaryFrom: string | null; geometry: GeoJSON.MultiPolygon | null; versions: number;
+  // Its own colours on the map (e.g. as drawn in Google My Maps); null uses the paddocks layer's
+  mapStyle: ShapeStyle | null;
 }
 export interface MapFeature {
   id: string; layerId: string; kind: "point" | "line" | "polygon" | "circle"; name: string | null; notes: string | null;
@@ -168,7 +170,7 @@ export const farmMap = {
     send<{ id: string; latitude: number | null; longitude: number | null }>("POST", "/api/jobs", b),
   createPaddock: (b: { name: string; paddockNumber?: number | null; geometry: GeoJSON.Geometry; note?: string }) => send<{ id: string; areaHa: number }>("POST", "/api/farm-map/paddocks", b),
   setBoundary: (id: string, b: { geometry: GeoJSON.Geometry | null; note?: string; updateRecordedArea?: boolean }) => send<{ areaHa: number }>("PUT", `/api/farm-map/paddocks/${id}/boundary`, b),
-  updatePaddock: (id: string, b: { name?: string; paddockNumber?: number | null }) => send("PATCH", `/api/farm-map/paddocks/${id}`, b),
+  updatePaddock: (id: string, b: { name?: string; paddockNumber?: number | null; mapStyle?: ShapeStyle | null }) => send("PATCH", `/api/farm-map/paddocks/${id}`, b),
   archivePaddock: (id: string) => send("DELETE", `/api/farm-map/paddocks/${id}`),
   split: (id: string, line: GeoJSON.LineString, newName: string) => send<{ kept: { areaHa: number }; created: { id: string; name: string; areaHa: number } }>("POST", `/api/farm-map/paddocks/${id}/split`, { line, newName }),
   merge: (keepId: string, otherIds: string[]) => send<{ areaHa: number }>("POST", "/api/farm-map/paddocks/merge", { keepId, otherIds }),

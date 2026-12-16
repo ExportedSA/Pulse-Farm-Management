@@ -148,7 +148,7 @@ export async function mapState(farmId: string) {
     SELECT id, key, name, kind, sort_order AS "sortOrder", visible, locked, style
     FROM map_layers WHERE farm_id = ${farmId} AND archived_at IS NULL ORDER BY sort_order, name`));
   const paddocks = rowsOf(await db.execute(sql`
-    SELECT p.id, p.name, p.paddock_number AS "paddockNumber", p.area AS "recordedAreaHa", p.status,
+    SELECT p.id, p.name, p.paddock_number AS "paddockNumber", p.area AS "recordedAreaHa", p.status, p.map_style AS "mapStyle",
            b.id AS "boundaryId", b.area_ha::float AS "areaHa", b.valid_from AS "boundaryFrom",
            ST_AsGeoJSON(b.geom, 7)::json AS geometry,
            (SELECT count(*)::int FROM paddock_boundaries h WHERE h.pasture_id = p.id) AS versions
@@ -186,14 +186,15 @@ export async function mapState(farmId: string) {
 /**
  * Add a paddock with its boundary
  */
-export async function createPaddock(farmId: string, userId: string, input: { name: string; paddockNumber?: number | null; geometry: Geo; note?: string | null }) {
+export async function createPaddock(farmId: string, userId: string, input: { name: string; paddockNumber?: number | null; geometry: Geo; note?: string | null; mapStyle?: Record<string, unknown> | null }) {
   return db.transaction(async tx => {
     if (await paddocksLocked(tx, farmId)) throw new MapError('The paddocks layer is locked. Unlock it to change paddocks.', 409);
     const geom = geomSql(input.geometry, 'area');
     const { ha } = await checkShape(tx, geom, 'area', input.geometry);
     const [pasture] = rowsOf(await tx.execute(sql`
-      INSERT INTO pastures (farm_id, name, paddock_number, area, status)
-      VALUES (${farmId}, ${input.name}, ${input.paddockNumber ?? null}, ${Math.max(1, Math.round(ha))}, 'available')
+      INSERT INTO pastures (farm_id, name, paddock_number, area, status, map_style)
+      VALUES (${farmId}, ${input.name}, ${input.paddockNumber ?? null}, ${Math.max(1, Math.round(ha))}, 'available',
+              ${input.mapStyle ? JSON.stringify(input.mapStyle) : null}::jsonb)
       RETURNING id, name`));
     const boundary = await insertBoundary(tx, farmId, userId, pasture.id, geom, input.note ?? 'Drawn');
     await audit(tx, farmId, userId, 'paddock', pasture.id, 'create', null, { name: input.name, paddockNumber: input.paddockNumber, areaHa: boundary.areaHa });
@@ -262,16 +263,18 @@ export async function clearPaddockBoundary(farmId: string, userId: string, id: s
   });
 }
 
-export async function updatePaddockDetails(farmId: string, userId: string, id: string, input: { name?: string; paddockNumber?: number | null }) {
+export async function updatePaddockDetails(farmId: string, userId: string, id: string, input: { name?: string; paddockNumber?: number | null; mapStyle?: Record<string, unknown> | null }) {
   return db.transaction(async tx => {
     const before = await farmPaddock(tx, farmId, id);
     await tx.execute(sql`
       UPDATE pastures SET
         name = COALESCE(${input.name ?? null}, name),
         paddock_number = ${input.paddockNumber === undefined ? sql`paddock_number` : input.paddockNumber},
+        map_style = ${input.mapStyle === undefined ? sql`map_style` : sql`${input.mapStyle ? JSON.stringify(input.mapStyle) : null}::jsonb`},
         updated_at = now()
       WHERE id = ${id}`);
-    await audit(tx, farmId, userId, 'paddock', id, 'rename', { name: before.name, paddockNumber: before.paddock_number }, input);
+    const action = input.name !== undefined || input.paddockNumber !== undefined ? 'rename' : 'colour';
+    await audit(tx, farmId, userId, 'paddock', id, action, { name: before.name, paddockNumber: before.paddock_number, mapStyle: before.map_style ?? null }, input);
   });
 }
 
@@ -557,7 +560,7 @@ export async function exportMap(farmId: string, opts: { layerIds?: string[]; pad
   };
 }
 
-export interface ImportItem { geometry: Geo; name?: string | null; paddockNumber?: number | null; pastureId?: string | null }
+export interface ImportItem { geometry: Geo; name?: string | null; paddockNumber?: number | null; pastureId?: string | null; style?: Record<string, unknown> | null }
 
 /**
  * Bring shapes in from a KML/KMZ/GeoJSON file (read in the browser): as paddocks, or onto a layer
@@ -574,16 +577,18 @@ export async function importShapes(farmId: string, userId: string, input: { as: 
       if (input.as === 'paddocks' && item.pastureId) {
         // The outline for a paddock the farm already has: a new version of its boundary
         const r = await setPaddockBoundary(farmId, userId, item.pastureId, item.geometry, 'Imported from file');
+        // The colours it was drawn with in the file replace the paddock's own, if the file has them
+        if (item.style) await updatePaddockDetails(farmId, userId, item.pastureId, { mapStyle: item.style });
         updated.push(item.pastureId);
         saved.push({ index, id: item.pastureId, name: item.name ?? null, areaHa: r.areaHa, outlineFor: true });
       } else if (input.as === 'paddocks') {
         const name = (item.name || `Imported ${created.length + 1}`).slice(0, 100);
-        const r = await createPaddock(farmId, userId, { name, paddockNumber: item.paddockNumber ?? null, geometry: item.geometry, note: 'Imported from file' });
+        const r = await createPaddock(farmId, userId, { name, paddockNumber: item.paddockNumber ?? null, geometry: item.geometry, note: 'Imported from file', mapStyle: item.style ?? null });
         created.push(r.id);
         saved.push({ index, id: r.id, name, areaHa: r.areaHa, outlineFor: false });
       } else {
         const kind: FeatureKind = item.geometry?.type?.includes('Polygon') ? 'polygon' : item.geometry?.type?.includes('LineString') ? 'line' : 'point';
-        const r = await createFeature(farmId, userId, { layerId: input.layerId!, kind, name: item.name ?? null, geometry: item.geometry });
+        const r = await createFeature(farmId, userId, { layerId: input.layerId!, kind, name: item.name ?? null, geometry: item.geometry, properties: item.style ? { style: item.style } : undefined });
         created.push(r.id);
         saved.push({ index, id: r.id, name: item.name ?? null, areaHa: null, outlineFor: false });
       }

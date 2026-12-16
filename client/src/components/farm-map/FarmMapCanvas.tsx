@@ -242,7 +242,10 @@ export function FarmMapCanvas(props: Props) {
       for (const p of state.paddocks) {
         if (!p.geometry || (editing?.type === "paddock" && editing.id === p.id)) continue;
         const picked = mode.kind === "merge" && (mode.keepId === p.id || mode.picks.includes(p.id));
-        const shape = geometryToLeaflet(p.geometry, styleOf(paddockLayer, isSelected("paddock", p.id) || picked)) as L.Polygon;
+        const highlighted = isSelected("paddock", p.id) || picked;
+        // A paddock's own colours (e.g. as drawn in Google My Maps) over the layer's, except while it's picked
+        const own = !highlighted && p.mapStyle ? p.mapStyle as L.PathOptions : {};
+        const shape = geometryToLeaflet(p.geometry, { ...styleOf(paddockLayer, highlighted), ...own }) as L.Polygon;
         // While a plan's zones are labelled, paddock names would sit on top of them
         if (!zonesLabelled) shape.bindTooltip(esc(`${p.paddockNumber != null ? `${p.paddockNumber} ` : ""}${p.name}`), { permanent: true, direction: "center", className: "paddock-label" });
         group.addLayer(shape);
@@ -338,8 +341,12 @@ export function FarmMapCanvas(props: Props) {
         }
         continue;
       }
-      const shape = geometryToLeaflet(f.geometry, styleOf(layer, isSelected("feature", f.id)), f.kind === "circle" ? f.radiusM : null);
-      if (f.name && f.kind === "point") (shape as L.Path).bindTooltip(esc(f.name), { direction: "top" });
+      // A shape brought in from Google Maps or Google Earth keeps the colours it was drawn with
+      const selected = isSelected("feature", f.id);
+      const drawn = !selected && f.properties?.style && typeof f.properties.style === "object" ? f.properties.style as L.PathOptions : {};
+      const shape = geometryToLeaflet(f.geometry, { ...styleOf(layer, selected), ...drawn }, f.kind === "circle" ? f.radiusM : null);
+      if (f.name && f.kind === "point") (shape as L.Path).bindTooltip(esc(f.name), { direction: "top", permanent: !!props.showLabels });
+      else if (f.name && props.showLabels && f.kind !== "line") (shape as L.Path).bindTooltip(esc(f.name), { permanent: true, direction: "center", className: "mark-label" });
       group.addLayer(shape);
     }
   }, [props.state, props.visible, props.records, props.selection, props.mode, props.pending, props.overlays, props.showLabels]); // eslint-disable-line react-hooks/exhaustive-deps
