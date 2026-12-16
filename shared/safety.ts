@@ -72,3 +72,65 @@ export const SAFETY_DOCUMENT_TYPES = [
 
 export const safetyDocumentLabel = (key: string | null | undefined) =>
   SAFETY_DOCUMENT_TYPES.find(t => t.key === key)?.label ?? 'Other';
+
+// ===== Training, competencies and meetings (S1) =====
+
+// Starting examples a farm can add and then edit; the list is the farm's own
+export const COMPETENCY_EXAMPLES = [
+  { name: 'Quad bike', jobCategories: [] as string[] },
+  { name: 'Chainsaw', jobCategories: [] as string[] },
+  { name: 'Agrichemicals', jobCategories: ['spray'] },
+  { name: 'Tractor', jobCategories: [] as string[] },
+] as const;
+
+// Job categories a competency can be needed for (the jobs board's categories, and crop jobs')
+export const JOB_CATEGORIES = [
+  { key: 'general', label: 'General' },
+  { key: 'feeding', label: 'Feeding' },
+  { key: 'health', label: 'Health check' },
+  { key: 'maintenance', label: 'Maintenance' },
+  { key: 'breeding', label: 'Breeding' },
+  { key: 'milking', label: 'Milking' },
+  { key: 'spray', label: 'Spraying' },
+  { key: 'fertiliser', label: 'Fertiliser' },
+  { key: 'cropping', label: 'Cropping' },
+  { key: 'safety', label: 'Safety' },
+] as const;
+
+export const jobCategoryLabel = (key: string | null | undefined) =>
+  JOB_CATEGORIES.find(c => c.key === key)?.label ?? (key ? key.replace(/_/g, ' ') : 'General');
+
+// How a person's training for a competency stands on a day. Expiring: within the record's own
+// reminder days (30 unless the record says otherwise).
+export type TrainingState = 'current' | 'expiring' | 'expired' | 'none';
+
+export function trainingState(expiresOn: string | null | undefined, today: string, reminderDays = 30): Exclude<TrainingState, 'none'> {
+  if (!expiresOn) return 'current';
+  if (expiresOn < today) return 'expired';
+  const soon = new Date(`${today}T00:00:00Z`);
+  soon.setUTCDate(soon.getUTCDate() + reminderDays);
+  return expiresOn <= soon.toISOString().slice(0, 10) ? 'expiring' : 'current';
+}
+
+// ===== Emergency plan (S2) =====
+
+export const EMERGENCY_KINDS = [
+  { key: 'fire', label: 'Fire' },
+  { key: 'flood', label: 'Flood' },
+  { key: 'chemical_spill', label: 'Chemical spill' },
+  { key: 'effluent_pond', label: 'Effluent pond failure' },
+  { key: 'injury', label: 'Injury' },
+] as const;
+
+export type EmergencyKind = (typeof EMERGENCY_KINDS)[number]['key'];
+
+export interface EmergencyContact { name: string; role?: string | null; phone: string }
+export interface MedicalHelp { name?: string | null; address?: string | null; phone?: string | null; directions?: string | null; hours?: string | null }
+export interface EmergencyPlan {
+  contacts: EmergencyContact[];
+  procedures: Partial<Record<EmergencyKind, string>>;
+  medical: MedicalHelp;
+  notes: string | null;
+  updatedAt: string | null;
+  updatedByName: string | null;
+}

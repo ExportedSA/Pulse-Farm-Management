@@ -42,7 +42,9 @@ import SettingsPage from "@/pages/settings-page";
 import AlertsPage from "@/pages/alerts-page";
 import LoginPage from "@/pages/login-page";
 import NotFound from "@/pages/not-found";
-import VisitorPortalPage from "@/pages/visitor-portal";
+import CheckInPage, { CheckedInPage } from "@/pages/check-in-page";
+import OnSitePage from "@/pages/on-site-page";
+import { LocationSharer } from "@/components/safety/MySafetyPanel";
 import OperationsPage from "@/pages/operations-page";
 import VehicleRegistryPage from "@/pages/vehicle-registry-page";
 import StockReconciliationPage from "@/pages/stock-reconciliation-page";
@@ -91,6 +93,7 @@ import JobPrintPage from "@/pages/job-print-page";
 import HazardMapPrintPage from "@/pages/hazard-map-print-page";
 import TimesheetReportPage from "@/pages/TimesheetReportPage";
 import SafetyReportPage from "@/pages/SafetyReportPage";
+import EmergencyPlanPage from "@/pages/emergency-plan-page";
 import AnimalReportPage from "@/pages/AnimalReportPage";
 import HerdReportsPage from "@/pages/herd-reports-page";
 import PastureWalkPage from "@/pages/pasture-walk-page";
@@ -117,7 +120,8 @@ import { BillingBanner } from "@/components/billing-banner";
 
 // Screens shown on their own, without the app's menu: before signing in, and the legal pages
 function isPublicPath(location: string) {
-  return location === "/login" || location.startsWith("/visitor-signin/") || location.startsWith("/app/mobile-scanner")
+  return location === "/login" || location.startsWith("/visitor-signin/") || location === "/check-in" || location.startsWith("/visitor-checked-in/")
+    || location.startsWith("/app/mobile-scanner")
     || ["/signup", "/forgot-password", "/privacy", "/terms"].includes(location)
     || location.startsWith("/join/") || location.startsWith("/reset-password/") || location.startsWith("/audit/");
 }
@@ -136,7 +140,9 @@ function Router() {
         <Route path="/reset-password/:token" component={ResetPasswordPage} />
         <Route path="/privacy" component={PrivacyPage} />
         <Route path="/terms" component={TermsPage} />
-        <Route path="/visitor-signin/:code" component={VisitorPortalPage} />
+        <Route path="/visitor-signin/:code" component={CheckInPage} />
+        <Route path="/check-in" component={CheckInPage} />
+        <Route path="/visitor-checked-in/:id" component={CheckedInPage} />
         <Route path="/audit/:token" component={AuditSharePage} />
         <Route path="/app/mobile-scanner" component={MobileScanner} />
         <Route component={NotFound} />
@@ -164,12 +170,14 @@ function Router() {
         <Route path="/app/operations" component={OperationsPage} />
         <Route path="/app/operations/vehicles" component={VehicleRegistryPage} />
         <Route path="/app/operations/vehicles/inspections" component={VehicleRegistryPage} />
-        <Route path="/app/operations/visitors" component={VisitorPortalPage} />
+        <Route path="/app/operations/visitors" component={OnSitePage} />
+        <Route path="/app/on-site" component={OnSitePage} />
         <Route path="/app/operations/qrcodes" component={QRCodeManagementPage} />
         <Route path="/app/operations/staff" component={StaffManagementPage} />
         <Route path="/app/operations/contractors" component={ContractorManagementPage} />
         <Route path="/app/operations/roster" component={RosterSchedulingPage} />
         <Route path="/app/safety" component={CompliancePage} />
+        <Route path="/app/emergency" component={EmergencyPlanPage} />
         <Route path="/app/people" component={StaffManagementPage} />
         <Route path="/app/reports" component={ReportsExportPage} />
         <Route path="/app/weather" component={WeatherPage} />
@@ -437,7 +445,7 @@ function AppHeader() {
 function AppShell() {
   const [location] = useLocation();
   const { isAuthenticated, isLoading } = useAuth();
-  const isPublicRoute = isPublicPath(location) && !location.startsWith("/app/mobile-scanner") && !location.startsWith("/visitor-signin/");
+  const isPublicRoute = isPublicPath(location) && !location.startsWith("/app/mobile-scanner");
   const style = {
     "--sidebar-width": "20rem",
     "--sidebar-width-icon": "4rem",
@@ -478,6 +486,7 @@ function AppShell() {
       <GlobalSearch />
       <RecordFab />
       <KeyboardShortcuts />
+      <LocationSharer />
       {/* Sit above the floating Record button */}
       <Toaster position="bottom-right" offset={96} />
     </>

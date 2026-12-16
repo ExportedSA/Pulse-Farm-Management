@@ -21,6 +21,8 @@ import { fetchPaddockMap, PADDOCK_MAP_KEY } from '@/lib/paddock-map';
 import { useFarm } from '@/lib/farm-context';
 import { CompleteJobDialog } from '@/components/jobs/CompleteJobDialog';
 import { EditJobDialog } from '@/components/jobs/EditJobDialog';
+import { CompetencyField } from '@/components/safety/CompetencyField';
+import { showCompetencyWarnings } from '@/lib/safety-people';
 import { cacheJobs, cachedJobs, isJobAction, sendJobAction, waitingJobStatus } from '@/lib/job-outbox';
 import { ChecklistManager, CompactChecklist, type ChecklistItem } from '@/components/ChecklistManager';
 import { toast } from 'sonner';
@@ -56,6 +58,7 @@ import {
 
 interface Job {
   id: string;
+  requiredCompetencyId?: string | null;
   title: string;
   description: string;
   location: string;
@@ -183,7 +186,8 @@ export default function JobsPage() {
     category: 'general',
     notes: '',
     checklistItems: [] as ChecklistItem[],
-    estimatedDuration: 60
+    estimatedDuration: 60,
+    requiredCompetencyId: null as string | null,
   });
 
   const [newChecklistItem, setNewChecklistItem] = useState('');
@@ -353,6 +357,7 @@ export default function JobsPage() {
       if (newJob.endDate) fields.endDate = newJob.endDate;
       if (newJob.endTime) fields.endTime = newJob.endTime;
       if (newJob.notes) fields.notes = newJob.notes;
+      if (newJob.requiredCompetencyId) fields.requiredCompetencyId = newJob.requiredCompetencyId;
 
       try {
         const job = await sendForm<Job>('POST', '/api/jobs', fields, newJob.photos.map(file => ({ field: 'photos', file })), {
@@ -360,6 +365,7 @@ export default function JobsPage() {
         });
         setJobs([job, ...jobs]);
         toast.success('Job created successfully');
+        showCompetencyWarnings(job as any);
       } catch (e: any) {
         if (!e?.queued) throw e;
         // Shown in the list once it has sent
@@ -391,7 +397,8 @@ export default function JobsPage() {
       category: 'general',
       notes: '',
       checklistItems: [],
-      estimatedDuration: 60
+      estimatedDuration: 60,
+      requiredCompetencyId: null,
     });
     setIsRecurring(false);
     setRecurrenceType('weekly');
@@ -738,6 +745,8 @@ export default function JobsPage() {
                           <SelectItem value="maintenance">Maintenance</SelectItem>
                           <SelectItem value="breeding">Breeding</SelectItem>
                           <SelectItem value="milking">Milking</SelectItem>
+                          <SelectItem value="spray">Spraying</SelectItem>
+                          <SelectItem value="safety">Safety</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
@@ -941,6 +950,9 @@ export default function JobsPage() {
                       ))}
                     </div>
                   </div>
+
+                  <CompetencyField value={newJob.requiredCompetencyId} onChange={v => setNewJob({ ...newJob, requiredCompetencyId: v })}
+                    category={newJob.category} assignedTo={newJob.assignedTo} />
 
                   <div>
                     <label className="text-sm font-medium mb-2 block">Additional Notes</label>

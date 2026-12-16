@@ -20,6 +20,8 @@ import groupsRouter from "./routes/groups";
 import { hardwareRouter } from "./routes/hardware";
 import chatRouter from "./routes/chat";
 import complianceRouter from "./routes/compliance";
+import safetyRouter from "./routes/safety";
+import checkInRouter from "./routes/check-in";
 import jobsRouter from "./routes/jobs";
 import visitorRouter from "./visitor-routes";
 import { auditPacksRouter, auditShareRouter } from "./routes/audit-packs";
@@ -100,7 +102,7 @@ import {
 
 // API paths open without signing in: signing in, health checks, a visitor signing in at the farm
 // gate by QR code, and an auditor opening a shared audit pack (read-only, logged; routes/audit-packs.ts)
-const PUBLIC_API = [/^\/auth(\/|$)/, /^\/health(\/db)?$/, /^\/visitor\/(qr|signin|signout)\//, /^\/billing\/webhook$/, /^\/audit-share\//];
+const PUBLIC_API = [/^\/auth(\/|$)/, /^\/health(\/db)?$/, /^\/visitor\/(qr|signin|signout|checkin)\//, /^\/billing\/webhook$/, /^\/audit-share\//];
 
 // The farm a request works in: the one in the user's token, while they're still an active
 // member of it. Checked at most once a minute per user and farm.
@@ -270,6 +272,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ===== CHAT & COMPLIANCE =====
   app.use("/api/chat", requireAuth, chatRouter);
   app.use("/api/compliance", requireAuth, complianceRouter);
+  app.use("/api/safety", requireAuth, safetyRouter);
   
   // ===== JOBS =====
   app.use("/api/jobs", requireAuth, jobsRouter);
@@ -280,6 +283,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ===== VISITOR MANAGEMENT (PHASE 1) =====
   // Public visitor routes (no authentication required)
+  // Visitor and contractor check-in (build guide S4): public, limited to the farm of the code
+  app.use("/api/visitor/checkin", checkInRouter);
   app.use("/api/visitor", visitorRouter);
   
   // Vehicle Registry routes

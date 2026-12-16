@@ -139,6 +139,8 @@ const menuItems = [
     icon: HardHat,
     subItems: [
       { title: "Health & Safety", url: "/app/compliance" },
+      { title: "Emergency plan", url: "/app/emergency" },
+      { title: "On site now", url: "/app/on-site" },
       { title: "NAIT", url: "/app/nait" },
       { title: "Farm plan (FEP / FWFP)", url: "/app/farm-plan" },
     ],

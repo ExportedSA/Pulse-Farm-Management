@@ -2,6 +2,8 @@ import { runComplianceChecks, getComplianceSummary } from './domain/complianceCh
 import logger from './config/logger';
 import { runJobReminders } from './domain/job-reminders';
 import { runNaitReminders } from './domain/nait';
+import { runSafetyChecks } from './domain/safety-live';
+import { runSignOutReminders } from './domain/check-in';
 import { syncCowCounts } from './domain/billing';
 import { systemDb, withFarmDb } from './db';
 import { farms } from '@shared/schema';
@@ -193,6 +195,13 @@ export function initializeScheduler(): void {
   ]);
   jobReminderStart = setTimeout(remind, 60 * 1000);
   jobReminderInterval = setInterval(remind, 15 * 60 * 1000);
+
+  // Health and safety (build guide S3, S4): lone workers who missed a check-in, location points past
+  // the farm's retention period, and visitors past the time they said they'd leave. Every minute.
+  setInterval(() => {
+    runSafetyChecks().catch(error => logger.error({ error }, 'Safety checks failed'));
+    runSignOutReminders().catch(error => logger.error({ error }, 'Sign-out reminders failed'));
+  }, 60 * 1000);
 
   // Billing: send each subscribed farm's cow count to Stripe daily (does nothing without Stripe)
   const syncCows = () => syncCowCounts()

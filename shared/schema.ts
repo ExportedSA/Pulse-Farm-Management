@@ -1601,7 +1601,7 @@ export const tags = pgTable('tags', {
 export type Tag = typeof tags.$inferSelect;
 
 // Kinds of thing a tag or attachment can belong to
-export const TAGGABLE_TYPES = ['record', 'job', 'task', 'animal', 'chat_message', 'attachment', 'docket', 'hazard', 'safety_document', 'map_asset'] as const;
+export const TAGGABLE_TYPES = ['record', 'job', 'task', 'animal', 'chat_message', 'attachment', 'docket', 'hazard', 'safety_document', 'map_asset', 'training_record'] as const;
 export type TaggableType = typeof TAGGABLE_TYPES[number];
 
 export const taggings = pgTable('taggings', {
@@ -2032,6 +2032,19 @@ export const visitorSignIns = pgTable('visitor_sign_ins', {
   signatureData: text('signature_data'),
   photoConsent: boolean('photo_consent').default(false).notNull(),
   complianceVersion: varchar('compliance_version', { length: 20 }).default('1.0').notNull(),
+  // Check-in (migration 0052): where they're going, the hazards they acknowledged, induction and plan
+  destinationPastureId: uuid('destination_pasture_id'),
+  destinationNote: varchar('destination_note', { length: 255 }),
+  hazardsAcknowledged: jsonb('hazards_acknowledged').$type<{ id: string; title: string }[]>().default(sql`'[]'::jsonb`).notNull(),
+  hazardsAcknowledgedAt: timestamp('hazards_acknowledged_at'),
+  inductionCompleted: boolean('induction_completed').default(false).notNull(),
+  planShown: boolean('plan_shown').default(false).notNull(),
+  contractorId: uuid('contractor_id'),
+  isContractor: boolean('is_contractor').notNull().default(false),
+  checkInMethod: varchar('check_in_method', { length: 10 }).default('qr').notNull(),
+  expectedOutAt: timestamp('expected_out_at'),
+  reminderSentAt: timestamp('reminder_sent_at'),
+  notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -3692,6 +3705,7 @@ export const staffCertifications = pgTable('staff_certifications', {
   documentUrl: varchar('document_url', { length: 500 }),
   status: varchar('status', { length: 50 }).default('active'), // active, expired, pending_renewal
   reminderDays: integer('reminder_days').default(30), // Days before expiry to send reminder
+  competencyId: uuid('competency_id'), // the farm competency this training gives (migration 0052)
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -4206,6 +4220,8 @@ export const jobs = pgTable('jobs', {
   mapFeatureId: uuid('map_feature_id'),
   equipmentId: uuid('equipment_id').references(() => equipment.id, { onDelete: 'set null' }),
   overdueNotifiedAt: timestamp('overdue_notified_at'),
+  // A competency the farm says this job needs (safety_competencies, migration 0052)
+  requiredCompetencyId: uuid('required_competency_id'),
   
   // Timestamps
   createdAt: timestamp('created_at').defaultNow().notNull(),

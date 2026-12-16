@@ -13,6 +13,7 @@ import {
   tasks,
 } from '@shared/schema';
 import { eq, and, gte, lte, sql, desc, count, sum, inArray } from 'drizzle-orm';
+import { listMeetings, trainingCoverage } from "../domain/safety-training";
 import logger from '../config/logger';
 
 const router = Router();
@@ -367,6 +368,17 @@ router.get('/api/reports/safety', requireAuth, async (req: Request, res: Respons
     // Get recent hazards (last 10)
     const recentHazards = allHazards.slice(0, 10);
 
+    // Training coverage and the meeting log for the last 12 months (build guide S1)
+    const training = await trainingCoverage(farmId);
+    const since = new Date(`${training.asOf}T00:00:00Z`);
+    since.setUTCFullYear(since.getUTCFullYear() - 1);
+    const meetings = (await listMeetings(farmId, { from: since.toISOString().slice(0, 10) })).map(m => ({
+      id: m.id, heldOn: m.heldOn, topics: m.topics,
+      attendees: m.attendees.map((a: { name: string }) => a.name).concat(m.otherAttendees ? [m.otherAttendees] : []),
+      hazards: m.hazards.map((h: { title: string }) => h.title),
+      actions: m.actions.map((a: any) => ({ id: a.id, title: a.title, status: a.status, dueDate: a.dueDate })),
+    }));
+
     res.json({
       hazards: {
         total: allHazards.length,
@@ -387,6 +399,8 @@ router.get('/api/reports/safety', requireAuth, async (req: Request, res: Respons
         outOfService: allEquipment.filter(e => e.status === 'out_of_service').length,
       },
       recentHazards,
+      training,
+      meetings,
       generatedAt: new Date().toISOString(),
     });
   } catch (error) {

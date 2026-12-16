@@ -3,13 +3,15 @@ import { getFarmId } from './auth';
 import { billingEnabled, cachedBillingState } from '../domain/billing';
 
 // Still allowed on a read-only farm: signing in and out, billing (to subscribe again), switching to
-// or adding another farm, and visitors signing in and out at the farm gate (a safety record)
+// or adding another farm, visitors checking in and out at the farm gate (a safety record), and the
+// live safety tools: SOS, lone-worker check-ins, location sharing, alerts and emergency messages
 const ALLOWED = [
   /^\/auth\//,
   /^\/billing(\/|$)/,
   /^\/farms\/?$/,
   /^\/farms\/[^/]+\/switch$/,
-  /^\/visitor\/(signin|signout)\//,
+  /^\/visitor\/(signin|signout|checkin)\//,
+  /^\/safety\/(sos|lone-worker|location|alerts|broadcast|visitors)(\/|$)/,
 ];
 
 /**
