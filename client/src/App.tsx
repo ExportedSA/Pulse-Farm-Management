@@ -83,6 +83,7 @@ import EquipmentDetailPage from "@/pages/EquipmentDetailPage";
 import EquipmentMaintenancePage from "@/pages/EquipmentMaintenancePage";
 import EquipmentServiceHistoryPage from "@/pages/EquipmentServiceHistoryPage";
 import CompliancePackPage from "@/pages/compliance-pack-page";
+import FarmPlanPage from "@/pages/farm-plan-page";
 import FarmMapPage from "@/pages/farm-map-page";
 import FarmReportsPage from "@/pages/farm-reports-page";
 import JobPrintPage from "@/pages/job-print-page";
@@ -172,6 +173,7 @@ function Router() {
         <Route path="/app/reports" component={ReportsExportPage} />
         <Route path="/app/weather" component={WeatherPage} />
         <Route path="/app/farm-compliance" component={CompliancePackPage} />
+        <Route path="/app/farm-plan" component={FarmPlanPage} />
         <Route path="/app/nait" component={NaitCompliancePage} />
         <Route path="/app/treatments/:section?" component={Home} />
         <Route path="/app/batch-treatment" component={BatchTreatmentPage} />

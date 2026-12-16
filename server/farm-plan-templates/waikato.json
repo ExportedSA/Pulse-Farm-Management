@@ -1,0 +1,22 @@
+{
+  "extends": "national",
+  "key": "waikato",
+  "region": "Waikato",
+  "council": "Waikato Regional Council",
+  "councilUrl": "https://www.waikatoregion.govt.nz/environment/farmers-hub/farm-planning/",
+  "title": "Freshwater farm plan",
+  "checkedOn": "2026-12-16",
+  "status": "Waikato Regional Council says farm environment plans under Proposed Waikato Regional Plan Change 1 (Waikato and Waipā catchments) will not be required until 2033, and the freshwater farm plan rollout is paused while the Government reviews the system.",
+  "councilPageRead": true,
+  "notes": [
+    "Farms in the Waikato and Waipā catchments may later need a farm environment plan under Plan Change 1 rules; the council will say who and when."
+  ],
+  "sources": [
+    {
+      "title": "Farm planning",
+      "publisher": "Waikato Regional Council",
+      "url": "https://www.waikatoregion.govt.nz/environment/farmers-hub/farm-planning/",
+      "version": "Read on 16 December 2026"
+    }
+  ]
+}

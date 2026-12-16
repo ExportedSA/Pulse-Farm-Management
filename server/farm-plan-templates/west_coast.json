@@ -1,0 +1,20 @@
+{
+  "extends": "national",
+  "key": "west_coast",
+  "region": "West Coast",
+  "council": "West Coast Regional Council",
+  "councilUrl": "https://www.wcrc.govt.nz/",
+  "title": "Freshwater farm plan",
+  "checkedOn": "2026-12-16",
+  "status": "West Coast Regional Council's freshwater farm plan page could not be found when this template was checked. Nationally the rollout is paused until the changed regulations are finalised (Ministry for the Environment). Check with the council.",
+  "councilPageRead": false,
+  "notes": [],
+  "sources": [
+    {
+      "title": "Freshwater farm plans",
+      "publisher": "West Coast Regional Council",
+      "url": "https://www.wcrc.govt.nz/",
+      "version": "Could not be opened on 16 December 2026"
+    }
+  ]
+}

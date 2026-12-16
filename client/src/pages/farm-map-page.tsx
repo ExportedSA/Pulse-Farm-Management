@@ -36,6 +36,8 @@ import { NewWorkForm, footprintOverlays, runPreview } from "@/components/farm-ma
 import { useApplicationOutbox } from "@/lib/application-outbox";
 import { HazardForm, HazardPanel, HazardsSection, hazardOverlays } from "@/components/farm-map/SafetyPanels";
 import { POI_TYPES, poiType, safety } from "@/lib/safety";
+import { FreshwaterFields, cleanFreshwater, freshwaterChoices, type FreshwaterValue } from "@/components/farm-plan/FreshwaterFields";
+import { FRESHWATER_LAYER, freshwaterType, STOCK_EXCLUDED, STREAM_FLOW, CROSSING_TYPES } from "@shared/farm-plan";
 import { ACTIVITY_LABELS, WORK_ACTIVITIES, jobsApi, type Activity, type Job, type JobSummary } from "@/lib/jobs";
 import { isView, lastViewKey, startView, type View } from "@/components/farm-map/startView";
 import { AssetMenu, AssetPanel, EquipmentPanel, MachinePicker, equipmentOverlays } from "@/components/farm-map/AssetPanels";
@@ -1047,6 +1049,7 @@ function PendingForm({ pending, layers, canEdit, onSave, onDiscard }: {
   const [fenceType, setFenceType] = useState(FENCE_TYPES[0]);
   const [wires, setWires] = useState("");
   const [poi, setPoi] = useState<string>(POI_TYPES[0].key);
+  const [water, setWater] = useState<FreshwaterValue>(() => ({ waterType: freshwaterChoices(pending.kind)[0]?.key ?? "stream" }));
   // Assets: the kinds that can be drawn with this shape
   const assetChoices = ASSET_TYPES.filter(t => (t.shapes as readonly string[]).includes(pending.kind));
   const [asset, setAsset] = useState<string>(() => pending.assetType ?? assetChoices[0]?.key ?? "");
@@ -1079,9 +1082,10 @@ function PendingForm({ pending, layers, canEdit, onSave, onDiscard }: {
         }
         await onSave({
           // A point of interest left unnamed is called what it is ("First aid kit")
-          name: layerKey === "poi" && !name.trim() ? poiType(poi).label : name.trim(),
+          name: layerKey === "poi" && !name.trim() ? poiType(poi).label : layerKey === FRESHWATER_LAYER && !name.trim() ? freshwaterType(water.waterType)?.label ?? "" : name.trim(),
           paddockNumber: num === "" ? null : Number(num), layerId, notes,
-          properties: layerKey === "fences" ? { fenceType, wires: wires === "" ? null : Number(wires) } : layerKey === "poi" ? { poiType: poi } : undefined,
+          properties: layerKey === "fences" ? { fenceType, wires: wires === "" ? null : Number(wires) } : layerKey === "poi" ? { poiType: poi }
+            : layerKey === FRESHWATER_LAYER ? cleanFreshwater(water) : undefined,
         });
       } catch (err: any) {
         toast.error(err.message);
@@ -1121,6 +1125,9 @@ function PendingForm({ pending, layers, canEdit, onSave, onDiscard }: {
               </select>
             </div>
           )}
+          {layerKey === FRESHWATER_LAYER && (freshwaterChoices(pending.kind).length
+            ? <FreshwaterFields kind={pending.kind} value={water} onChange={setWater} idPrefix="ft-fw" />
+            : <p className="text-sm text-red-700">Nothing on the freshwater layer is drawn as a {pending.kind}.</p>)}
           {layerKey === "fences" && (
             <div className="grid grid-cols-[1fr_5rem] gap-2">
               <div className="space-y-1"><Label htmlFor="ft-fence-type">Fence type</Label>
@@ -1317,12 +1324,24 @@ function FeaturePanel({ feature, layers, canEdit, onEdit, run, onDeleted }: {
   const [name, setName] = useState(feature.name ?? "");
   const [notes, setNotes] = useState(feature.notes ?? "");
   const [layerId, setLayerId] = useState(feature.layerId);
-  useEffect(() => { setName(feature.name ?? ""); setNotes(feature.notes ?? ""); setLayerId(feature.layerId); }, [feature.id, feature.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isWater = layer?.key === FRESHWATER_LAYER;
+  const waterOf = (): FreshwaterValue => ({ ...(feature.properties ?? {}), waterType: feature.properties?.waterType ?? freshwaterChoices(feature.kind)[0]?.key ?? "stream" });
+  const [water, setWater] = useState<FreshwaterValue>(waterOf);
+  useEffect(() => { setName(feature.name ?? ""); setNotes(feature.notes ?? ""); setLayerId(feature.layerId); setWater(waterOf()); }, [feature.id, feature.version]); // eslint-disable-line react-hooks/exhaustive-deps
   const editable = canEdit && !layer?.locked;
-  const changed = name !== (feature.name ?? "") || notes !== (feature.notes ?? "") || layerId !== feature.layerId;
+  const waterChanged = isWater && JSON.stringify(cleanFreshwater(water)) !== JSON.stringify(cleanFreshwater(waterOf()));
+  const changed = name !== (feature.name ?? "") || notes !== (feature.notes ?? "") || layerId !== feature.layerId || waterChanged;
   return (
     <div className="space-y-3">
       <p className="text-xs uppercase tracking-wide text-muted-foreground">{layer?.name} · {feature.kind}</p>
+      {isWater && !editable && feature.properties?.waterType && (
+        <p className="text-sm">{[freshwaterType(feature.properties.waterType)?.label,
+          STOCK_EXCLUDED.find(x => x.key === feature.properties?.stockExcluded)?.label,
+          STREAM_FLOW.find(x => x.key === feature.properties?.flow)?.label,
+          CROSSING_TYPES.find(x => x.key === feature.properties?.crossingType)?.label,
+          feature.properties.risk ? `${feature.properties.risk} risk` : null,
+          feature.properties.plantedOn ? `planted ${feature.properties.plantedOn}` : null].filter(Boolean).join(" · ")}</p>
+      )}
       {feature.properties?.fenceType && <p className="text-sm">{feature.properties.fenceType}{feature.properties.wires ? ` · ${feature.properties.wires} wires` : ""}</p>}
       <p className="text-sm font-medium tabular-nums">
         {feature.areaHa != null ? `${Number(feature.areaHa).toFixed(3)} ha` : feature.lengthM != null ? fmtM(Number(feature.lengthM)) : ""}
@@ -1335,10 +1354,11 @@ function FeaturePanel({ feature, layers, canEdit, onEdit, run, onDeleted }: {
           {layers.filter(l => l.key !== "paddocks").map(l => <option key={l.id} value={l.id} disabled={l.locked}>{l.name}</option>)}
         </select>
       </div>
+      {isWater && editable && layerId === feature.layerId && <FreshwaterFields kind={feature.kind} value={water} onChange={setWater} idPrefix="f-fw" />}
       <div className="space-y-1"><Label htmlFor="f-notes">Notes</Label><Textarea id="f-notes" rows={3} value={notes} disabled={!editable} onChange={e => setNotes(e.target.value)} /></div>
       {editable && (
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" disabled={!changed} onClick={() => run(() => farmMap.updateFeature(feature.id, { name: name || null, notes: notes || null, layerId, version: feature.version }), "Saved")}><Save className="h-4 w-4 mr-1" />Save</Button>
+          <Button size="sm" disabled={!changed} onClick={() => run(() => farmMap.updateFeature(feature.id, { name: name || null, notes: notes || null, layerId, version: feature.version, ...(waterChanged ? { properties: { ...(feature.properties ?? {}), ...cleanFreshwater(water) } } : {}) }), "Saved")}><Save className="h-4 w-4 mr-1" />Save</Button>
           <Button size="sm" variant="outline" onClick={onEdit}><Pencil className="h-4 w-4 mr-1" />Edit shape</Button>
           <Button size="sm" variant="ghost" className="text-red-700" onClick={async () => {
             if (!window.confirm(`Delete ${feature.name || "this shape"}?`)) return;

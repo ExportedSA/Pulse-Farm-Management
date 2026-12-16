@@ -1,0 +1,22 @@
+{
+  "extends": "national",
+  "key": "hawkes_bay",
+  "region": "Hawke's Bay",
+  "council": "Hawke's Bay Regional Council",
+  "councilUrl": "https://www.hbrc.govt.nz/environment/farmers-hub/essential-freshwater-package-farmers-guide/freshwater-farm-plans/",
+  "title": "Freshwater farm plan",
+  "checkedOn": "2026-12-16",
+  "status": "Hawke's Bay Regional Council says the freshwater farm plan system has not yet been rolled out in Hawke's Bay while the Government reviews it.",
+  "councilPageRead": true,
+  "notes": [
+    "Tukituki catchment: the council has paused Farm Environmental Management Plan (FEMP) reviews. Existing FEMP holders do not need to submit their scheduled 2027 review but should keep maintaining and implementing their FEMP."
+  ],
+  "sources": [
+    {
+      "title": "Freshwater Farm Plans",
+      "publisher": "Hawke's Bay Regional Council",
+      "url": "https://www.hbrc.govt.nz/environment/farmers-hub/essential-freshwater-package-farmers-guide/freshwater-farm-plans/",
+      "version": "Read on 16 December 2026"
+    }
+  ]
+}

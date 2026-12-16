@@ -7,6 +7,7 @@ import * as turf from "@turf/turf";
 import { BASEMAPS, LAYER_RECORD_TYPES, forgetGoogleSession, googleSession, googleTileUrl, type MapState, type MapLayer } from "@/lib/farm-map";
 import { DEFAULT_CENTER } from "@/components/records/AreaDrawer";
 import { poiType } from "@shared/safety";
+import { FRESHWATER_LAYER, freshwaterType } from "@shared/farm-plan";
 import { assetType } from "@shared/map-assets";
 
 export type Selection = { type: "paddock" | "feature" | "record" | "exclusion" | "zone" | "job" | "hazard" | "equipment" | "works" | "mob"; id: string };
@@ -312,6 +313,29 @@ export function FarmMapCanvas(props: Props) {
         const text = f.name || t.label;
         if (props.showLabels) m.bindTooltip(esc(text), { permanent: true, direction: "right", offset: [12, 0], className: "mark-label" });
         group.addLayer(m);
+        continue;
+      }
+      // Freshwater (farm plan): each type in its own colour; points carry its mark
+      const water = layer.key === FRESHWATER_LAYER ? freshwaterType(f.properties?.waterType) : null;
+      if (water) {
+        const selected = isSelected("feature", f.id);
+        const text = f.name || water.label;
+        if (f.kind === "point") {
+          const [lng, lat] = (f.geometry as GeoJSON.Point).coordinates;
+          const m = L.marker([lat, lng], { icon: markIcon(water.mark, water.colour, { selected }), interactive: false, keyboard: false });
+          if (props.showLabels) m.bindTooltip(esc(text), { permanent: true, direction: "right", offset: [12, 0], className: "mark-label" });
+          group.addLayer(m);
+        } else {
+          const line = f.kind === "line";
+          const style: L.PathOptions = {
+            color: selected ? HIGHLIGHT : water.colour, weight: selected ? 6 : line ? 4 : 2, fillColor: water.colour, fillOpacity: 0.3,
+            // A waterway not fully fenced from stock is drawn dashed
+            dashArray: water.water && (f.properties?.stockExcluded === "no" || f.properties?.stockExcluded === "partly") ? "8 6" : undefined,
+          };
+          const shape = geometryToLeaflet(f.geometry, style, f.kind === "circle" ? f.radiusM : null) as L.Path;
+          if (props.showLabels) shape.bindTooltip(esc(text), { permanent: true, direction: "center", className: "mark-label" });
+          group.addLayer(shape);
+        }
         continue;
       }
       const shape = geometryToLeaflet(f.geometry, styleOf(layer, isSelected("feature", f.id)), f.kind === "circle" ? f.radiusM : null);

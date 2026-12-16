@@ -1318,6 +1318,63 @@ export const auditLinkViews = pgTable('audit_link_views', {
   userAgent: varchar('user_agent', { length: 300 }),
 });
 
+// Farm environment plans and freshwater farm plans (build guide C4, migration 0049). The plan
+// follows its region's template (server/farm-plan-templates); its waterways and other freshwater
+// features are map features on the "Freshwater (farm plan)" layer.
+export const farmPlans = pgTable('farm_plans', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  templateKey: varchar('template_key', { length: 40 }).notNull(),
+  templateVersion: text('template_version').notNull(),
+  name: varchar('name', { length: 200 }).notNull(),
+  status: varchar('status', { length: 10 }).notNull().default('draft'), // draft / active / archived
+  details: jsonb('details').$type<Record<string, string>>().default(sql`'{}'::jsonb`).notNull(),
+  areas: jsonb('areas').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+  answers: jsonb('answers').$type<Record<string, { practices?: string[]; notes?: string }>>().default(sql`'{}'::jsonb`).notNull(),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const farmPlanUnits = pgTable('farm_plan_units', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  planId: uuid('plan_id').references(() => farmPlans.id, { onDelete: 'cascade' }).notNull(),
+  name: varchar('name', { length: 120 }).notNull(),
+  pastureIds: jsonb('pasture_ids').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+  landUse: varchar('land_use', { length: 120 }),
+  irrigated: boolean('irrigated').default(false).notNull(),
+  winterGrazing: boolean('winter_grazing').default(false).notNull(),
+  effluent: boolean('effluent').default(false).notNull(),
+  risks: jsonb('risks').$type<Record<string, string>>().default(sql`'{}'::jsonb`).notNull(),
+  strengths: text('strengths'),
+  weaknesses: text('weaknesses'),
+  notes: text('notes'),
+  sortOrder: integer('sort_order').default(0).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const farmPlanActions = pgTable('farm_plan_actions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  planId: uuid('plan_id').references(() => farmPlans.id, { onDelete: 'cascade' }).notNull(),
+  areaKey: varchar('area_key', { length: 40 }),
+  targetCode: varchar('target_code', { length: 10 }),
+  text: varchar('text', { length: 500 }).notNull(),
+  category: varchar('category', { length: 20 }),
+  existing: boolean('existing').default(false).notNull(),
+  unitIds: jsonb('unit_ids').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+  mapFeatureId: uuid('map_feature_id'),
+  dueDate: date('due_date'),
+  jobId: uuid('job_id').references(() => jobs.id, { onDelete: 'set null' }),
+  state: varchar('state', { length: 12 }).notNull().default('planned'), // planned / in_progress / done / cancelled
+  doneAt: timestamp('done_at'),
+  notes: text('notes'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const naitQueue = pgTable('nait_queue', {
   id: uuid('id').primaryKey().defaultRandom(),
   farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),

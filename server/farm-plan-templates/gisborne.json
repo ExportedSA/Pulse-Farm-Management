@@ -1,0 +1,20 @@
+{
+  "extends": "national",
+  "key": "gisborne",
+  "region": "Gisborne",
+  "council": "Gisborne District Council (Te Kaunihera o Te Tairāwhiti)",
+  "councilUrl": "https://www.gdc.govt.nz/environment/farming/freshwater-farm-plans",
+  "title": "Freshwater farm plan",
+  "checkedOn": "2026-12-16",
+  "status": "Gisborne District Council says the freshwater farm plan regulations have not started for its region yet.",
+  "councilPageRead": true,
+  "notes": [],
+  "sources": [
+    {
+      "title": "Freshwater farm plans",
+      "publisher": "Gisborne District Council (Te Kaunihera o Te Tairāwhiti)",
+      "url": "https://www.gdc.govt.nz/environment/farming/freshwater-farm-plans",
+      "version": "Read on 16 December 2026"
+    }
+  ]
+}

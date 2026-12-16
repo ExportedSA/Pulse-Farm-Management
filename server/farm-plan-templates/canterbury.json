@@ -1,0 +1,1615 @@
+{
+  "key": "canterbury",
+  "region": "Canterbury",
+  "council": "Environment Canterbury (Canterbury Regional Council)",
+  "councilUrl": "https://www.ecan.govt.nz/your-region/farmers-hub/farming-plans-and-consenting/farm-environment-plans/",
+  "title": "Farm Environment Plan (FEP)",
+  "kind": "regional_fep",
+  "version": "Environment Canterbury FEP template, \"Approved ECAN FEP Template - PC7 Compliant\" (file dated 5 April 2020)",
+  "checkedOn": "2026-12-16",
+  "status": "In Canterbury a Farm Environment Plan and its audits are conditions of resource consent under the Land and Water Regional Plan. Freshwater farm plans have not been rolled out in Canterbury, so FEP audits are still required as a condition of consent (Environment Canterbury, Farm Environment Plans page, last updated 12 January 2026).",
+  "notes": [
+    "What your FEP must cover is set by your resource consent (or your irrigation scheme). If you have several consents that each need an FEP, cover them all in one plan.",
+    "Audits are done by an Environment Canterbury approved FEP auditor who did not help prepare the plan. Book the audit yourself and send the booking date and auditor's name to fep.audit@ecan.govt.nz.",
+    "Consent conditions require an A or B audit grade. A or B means that condition is met, not necessarily every condition of your consent.",
+    "Many consents were extended automatically by legislation in December 2025, including their FEP audit conditions."
+  ],
+  "sources": [
+    {
+      "title": "Farm Environment Plans",
+      "publisher": "Environment Canterbury",
+      "url": "https://www.ecan.govt.nz/your-region/farmers-hub/farming-plans-and-consenting/farm-environment-plans/",
+      "version": "Last updated 12 January 2026"
+    },
+    {
+      "title": "Farm Environment Plan Template (XLSM)",
+      "publisher": "Environment Canterbury",
+      "url": "https://www.ecan.govt.nz/document/download?uri=3851622",
+      "version": "Approved ECAN FEP Template - PC7 Compliant, file dated 5 April 2020",
+      "note": "Management areas, objectives, targets, practices, suggested actions, map checklist and land management unit risk table"
+    },
+    {
+      "title": "Canterbury Certified Farm Environment Plan (FEP) Auditor Manual",
+      "publisher": "Environment Canterbury",
+      "url": "https://www.ecan.govt.nz/document/download?uri=4855543",
+      "version": "Version 4.0, November 2022",
+      "note": "Management area objectives (pp. 36-38) and Table 2: audit grades and frequency (p. 47)"
+    },
+    {
+      "title": "Farm environment plan checklist: Are you ready for audit?",
+      "publisher": "Environment Canterbury",
+      "url": "https://www.ecan.govt.nz/document/download?uri=4861187",
+      "note": "Evidence to have available, by management area"
+    },
+    {
+      "title": "Canterbury Land and Water Regional Plan",
+      "publisher": "Environment Canterbury",
+      "url": "https://www.ecan.govt.nz/your-region/plans-strategies-and-bylaws/canterbury-land-and-water-regional-plan/canterbury-land-and-water-regional-plan",
+      "note": "Schedule 7 (Farm Environment Plan). Plan Change 7 operative from 10 March 2025."
+    }
+  ],
+  "property": [
+    {
+      "key": "property_name",
+      "label": "Property name"
+    },
+    {
+      "key": "address",
+      "label": "Physical address"
+    },
+    {
+      "key": "owners",
+      "label": "Property owner(s), postal address and contacts"
+    },
+    {
+      "key": "manager",
+      "label": "Manager, position and contacts"
+    },
+    {
+      "key": "implementer",
+      "label": "Person responsible for implementing the farm plan, and contacts"
+    },
+    {
+      "key": "enterprise",
+      "label": "Enterprise type(s)"
+    },
+    {
+      "key": "legal_description",
+      "label": "Property legal description"
+    },
+    {
+      "key": "consents",
+      "label": "Consents held on the property"
+    },
+    {
+      "key": "total_area_ha",
+      "label": "Total area covered by the plan (ha)"
+    },
+    {
+      "key": "effective_area_ha",
+      "label": "Effective area (ha)"
+    },
+    {
+      "key": "irrigated_area_ha",
+      "label": "Irrigated area (ha)"
+    },
+    {
+      "key": "dryland_area_ha",
+      "label": "Dryland area (ha)"
+    },
+    {
+      "key": "waste_protected_ha",
+      "label": "Waste and/or protected areas (ha)"
+    },
+    {
+      "key": "prepared_by",
+      "label": "Plan prepared by"
+    },
+    {
+      "key": "nitrogen_limit",
+      "label": "Nitrogen loss limit (from consent) and Overseer version"
+    },
+    {
+      "key": "commitment",
+      "label": "Owner and lessee commitment: names, signatures and dates"
+    }
+  ],
+  "maps": [
+    {
+      "key": "boundaries",
+      "label": "Property boundaries, including leased blocks",
+      "required": true,
+      "pulse": [
+        "boundary",
+        "paddocks"
+      ]
+    },
+    {
+      "key": "soil_types",
+      "label": "Soil types",
+      "required": true,
+      "pulse": []
+    },
+    {
+      "key": "lmus",
+      "label": "Land management units",
+      "required": true,
+      "pulse": [
+        "units"
+      ]
+    },
+    {
+      "key": "irrigated_area",
+      "label": "Irrigated area by irrigation type",
+      "required": false,
+      "pulse": []
+    },
+    {
+      "key": "effluent_area",
+      "label": "Effluent area",
+      "required": false,
+      "pulse": [
+        "effluent_areas",
+        "asset:effluent_pond"
+      ]
+    },
+    {
+      "key": "mahinga_kai",
+      "label": "Mahinga kai areas (with photographs)",
+      "required": false,
+      "pulse": [
+        "water:mahinga_kai"
+      ]
+    },
+    {
+      "key": "tile_drainage",
+      "label": "Tile or artificial drainage",
+      "required": false,
+      "pulse": [
+        "water:tile_drain"
+      ]
+    },
+    {
+      "key": "csa",
+      "label": "Critical source areas",
+      "required": true,
+      "pulse": [
+        "water:csa"
+      ]
+    },
+    {
+      "key": "bores",
+      "label": "Bores and wells",
+      "required": false,
+      "pulse": [
+        "asset:bore"
+      ]
+    },
+    {
+      "key": "effluent_ponds",
+      "label": "Effluent ponds",
+      "required": false,
+      "pulse": [
+        "asset:effluent_pond"
+      ]
+    },
+    {
+      "key": "milking_shed",
+      "label": "Milking shed",
+      "required": false,
+      "pulse": [
+        "asset:shed"
+      ]
+    },
+    {
+      "key": "stock_yards",
+      "label": "Stock yard facilities",
+      "required": false,
+      "pulse": [
+        "water:stock_holding"
+      ]
+    },
+    {
+      "key": "lanes_tracks",
+      "label": "Lanes and tracks",
+      "required": false,
+      "pulse": []
+    },
+    {
+      "key": "fertiliser_storage",
+      "label": "Fertiliser storage",
+      "required": false,
+      "pulse": [
+        "water:chemical_store"
+      ]
+    },
+    {
+      "key": "fuel_chemical_storage",
+      "label": "Fuel and chemical storage",
+      "required": false,
+      "pulse": [
+        "water:chemical_store"
+      ]
+    },
+    {
+      "key": "standoff_feedpads",
+      "label": "Stand-off areas and feed pads",
+      "required": false,
+      "pulse": [
+        "water:stock_holding"
+      ]
+    },
+    {
+      "key": "silage_pits",
+      "label": "Silage pits",
+      "required": false,
+      "pulse": [
+        "water:silage_pit"
+      ]
+    },
+    {
+      "key": "offal_rubbish_pits",
+      "label": "Offal and rubbish pits",
+      "required": false,
+      "pulse": [
+        "water:offal_pit",
+        "water:rubbish_pit"
+      ]
+    },
+    {
+      "key": "waterways",
+      "label": "Permanent or intermittent rivers, streams, lakes and ponds, showing fenced and unfenced",
+      "required": true,
+      "pulse": [
+        "water:stream",
+        "water:lake_pond",
+        "stock_excluded"
+      ]
+    },
+    {
+      "key": "stock_crossings",
+      "label": "Stock crossings",
+      "required": true,
+      "pulse": [
+        "water:crossing",
+        "asset:culvert",
+        "asset:bridge"
+      ]
+    },
+    {
+      "key": "open_drains",
+      "label": "Open drains",
+      "required": true,
+      "pulse": [
+        "water:drain"
+      ]
+    },
+    {
+      "key": "water_races",
+      "label": "Water races",
+      "required": true,
+      "pulse": [
+        "water:water_race"
+      ]
+    },
+    {
+      "key": "wetlands",
+      "label": "Wetlands",
+      "required": true,
+      "pulse": [
+        "water:wetland"
+      ]
+    },
+    {
+      "key": "springs",
+      "label": "Springs",
+      "required": true,
+      "pulse": [
+        "water:spring"
+      ]
+    },
+    {
+      "key": "artificial_watercourses",
+      "label": "Artificial watercourses (Waimakariri and OTOP zones only)",
+      "required": false,
+      "pulse": [
+        "water:water_race"
+      ]
+    },
+    {
+      "key": "conservation",
+      "label": "Conservation or covenanted areas",
+      "required": false,
+      "pulse": []
+    },
+    {
+      "key": "riparian_plantings",
+      "label": "Riparian plantings",
+      "required": true,
+      "pulse": [
+        "water:riparian_planting"
+      ]
+    },
+    {
+      "key": "shelterbelts",
+      "label": "Shelterbelts",
+      "required": false,
+      "pulse": []
+    },
+    {
+      "key": "plantation_forestry",
+      "label": "Plantation forestry",
+      "required": false,
+      "pulse": []
+    },
+    {
+      "key": "indigenous_veg",
+      "label": "Significant indigenous vegetation identified in the district plan",
+      "required": true,
+      "pulse": [
+        "water:indigenous_vegetation"
+      ]
+    },
+    {
+      "key": "erosion_flood_assets",
+      "label": "Erosion control or flood protection assets",
+      "required": true,
+      "pulse": [
+        "water:erosion_control"
+      ]
+    },
+    {
+      "key": "public_access",
+      "label": "Public access routes",
+      "required": true,
+      "pulse": []
+    }
+  ],
+  "riskColumns": [
+    {
+      "key": "n_leach",
+      "label": "N leaching"
+    },
+    {
+      "key": "p_loss",
+      "label": "P loss"
+    },
+    {
+      "key": "runoff",
+      "label": "Runoff"
+    },
+    {
+      "key": "erosion",
+      "label": "Erosion"
+    },
+    {
+      "key": "soil_compaction",
+      "label": "Soil compaction"
+    },
+    {
+      "key": "mahinga_kai",
+      "label": "Mahinga kai"
+    }
+  ],
+  "riskGuidance": "For each land management unit (block) record its area, land use, irrigation, winter grazing, effluent, whether waterways, drains, wetlands or springs are present, its inherent risk ratings, and its strengths and weaknesses. Then assess each land use activity's potential adverse effects, likelihood, consequence and significance, and how the risk is managed.",
+  "areas": [
+    {
+      "key": "irrigation",
+      "title": "Irrigation",
+      "optional": false,
+      "objectives": [
+        "The amount and timing of irrigation is managed to meet plant demands, minimise risk of leaching and runoff and ensure efficient water use."
+      ],
+      "targets": [
+        {
+          "code": "1",
+          "text": "New irrigation systems are designed and installed in accordance with industry codes of practice and standards.",
+          "practices": [
+            {
+              "text": "New irrigation systems (installed in the past 12 months) have been designed with site specific knowledge of the soils, topography and crop requirements",
+              "group": "Design"
+            },
+            {
+              "text": "New irrigation system (installed in the past 12 months) has been designed by an accredited company and/or a certified irrigation designer",
+              "group": "Design"
+            },
+            {
+              "text": "System has been designed to minimise the risk to sites with identified mahinga kai value (e.g. springs, wetlands, watercourses, drains, species and habitats).",
+              "group": "Design"
+            },
+            {
+              "text": "Performance checks on the new irrigator/s show that system/s perform to desired specifications for system capacity, application depth and distribution uniformity",
+              "group": "Installation"
+            },
+            {
+              "text": "A ‘wet’ commissioning test was undertaken post installation. Test included pressure, flow and nozzle checks, alongside a of irrigation depth in relation to the soil water holding capacity.",
+              "group": "Installation"
+            },
+            {
+              "text": "Adjustments were made to the new system/s where commissioning tests showed the need.",
+              "group": "Installation"
+            }
+          ]
+        },
+        {
+          "code": "2",
+          "text": "The performance of irrigation systems is assessed annually and irrigation systems are maintained and operated to apply irrigation water at optimal efficiency.",
+          "practices": [
+            {
+              "text": "A full system evaluation recently been undertaken",
+              "group": "System performance"
+            },
+            {
+              "text": "A programme is in place to bucket test all irrigation systems at least every 3 years",
+              "group": "System performance"
+            },
+            {
+              "text": "Adjustments have been made to irrigation set up to correct issues identified through the bucket tests or full system evaluation.",
+              "group": "System performance"
+            },
+            {
+              "text": "For each irrigation system, the appropriate annual pre-season checks have been undertaken.",
+              "group": "Maintenance"
+            },
+            {
+              "text": "Operational system checks and maintenance are undertaken on irrigators as required during the season.",
+              "group": "Maintenance"
+            },
+            {
+              "text": "Irrigation management plan prepared which includes a maintenance schedule with tasks and timeframes.",
+              "group": "Maintenance"
+            },
+            {
+              "text": "Irrigation high run-off risk areas are clearly identified and systems are in place to manage the risks",
+              "group": "Operation"
+            },
+            {
+              "text": "Irrigation applications to non-target areas are minimised. (e.g. tracks)",
+              "group": "Operation"
+            },
+            {
+              "text": "Soil differences across the property are recognised and the irrigation system is managed taking into account these differences.",
+              "group": "Operation"
+            },
+            {
+              "text": "Run-off and/or ponding from irrigation is monitored and if it occurs action is taken to correct problem.",
+              "group": "Operation"
+            },
+            {
+              "text": "The property has an annual allocation and operates within this annual allocation",
+              "group": "Operation"
+            },
+            {
+              "text": "GPS or other technology used to aid placement of irrigators",
+              "group": "Precision application"
+            },
+            {
+              "text": "VRI is installed on some irrigators to allow variable application according to soil and/or crop differences.",
+              "group": "Precision application"
+            },
+            {
+              "text": "Water is strategically applied according to crop requirements",
+              "group": "Precision application"
+            },
+            {
+              "text": "Timers used to control amount of water applied",
+              "group": "Precision application"
+            }
+          ]
+        },
+        {
+          "code": "3",
+          "text": "The timing and depth of irrigation water applied takes account of crop requirements & is justified through soil moisture monitoring or soil water budgets & climatic information.",
+          "practices": [
+            {
+              "text": "Soil moisture sensors are used as scheduling aid"
+            },
+            {
+              "text": "Soil water budget/s used as scheduling aid"
+            },
+            {
+              "text": "Knowledge of soil water holding capacity, irrigation depths and trigger points used as scheduling aid"
+            },
+            {
+              "text": "Irrigation scheduling based on crop demand"
+            },
+            {
+              "text": "Weather forecast information used as scheuling aid."
+            }
+          ]
+        },
+        {
+          "code": "4",
+          "text": "Staff are trained in the operation, maintenance and use of irrigation systems.",
+          "practices": [
+            {
+              "text": "There is an irrigation operation and maintenance manual for the farm.",
+              "group": "Systems and procedures"
+            },
+            {
+              "text": "Staff have been trained internally in each irrigation systems operation and maintenance.",
+              "group": "Staff training"
+            },
+            {
+              "text": "The irrigation decision maker has attended an Irrigation ‘101’ workshop which covered soil water, plant water use and irrigation scheduling.",
+              "group": "Staff training"
+            }
+          ]
+        }
+      ],
+      "suggestedActions": [
+        "Ensure that the commissioning tests for the new irrigation system are completed and that any adjustments are made if required.",
+        "Prepare and implement an irrigation system regular maintenance schedule",
+        "Establish a system of recording irrigation management incidents. (i.e. what happened, actions taken, & preventative measures taken.",
+        "Undertaken bucket tests on those irrigation systems that have not been tested in the past 3 years.",
+        "Address irrigation system deficiencies identified through a full system audit or bucket tests.",
+        "Upgrade the approach to scheduling irrigation applications to include soil moisture sensors or a soil water budget",
+        "Identify the irrigation high risk areas on the property and develop procedures for managing these areas",
+        "Ensure irrigation management training is provided for those staff that are actively involved in the operation and maintenance of the system.",
+        "Develop an irrigation operation and maintenance manual for the property."
+      ],
+      "evidence": [
+        "New irrigation: system design specifications, installation certificates, post-commissioning report",
+        "Operation: irrigation management plan, map of high-risk areas",
+        "Scheduling: soil moisture, rainfall and temperature records, soil water budget, strategy to reduce drainage risk",
+        "Staff: training records, irrigation procedures"
+      ],
+      "pulseEvidence": [
+        "certifications"
+      ]
+    },
+    {
+      "key": "nutrient",
+      "title": "Nutrient management",
+      "optional": false,
+      "objectives": [
+        "To use nutrients efficiently and minimise nutrient losses to water.",
+        "Nutrient losses do not exceed permitted or consented nitrogen limits"
+      ],
+      "targets": [
+        {
+          "code": "1",
+          "text": "Nitrogen losses from farming activities are at or below the farms consented nitrogen loss limit",
+          "practices": []
+        },
+        {
+          "code": "1a",
+          "text": "Available nitrogen loss mitigation measures (excl. those associated with irrigation, fertiliser or effluent) are implemented.",
+          "practices": [
+            {
+              "text": "The current nutrient budget N loss number is at or below the required N loss limit for the property"
+            },
+            {
+              "text": "The current N loss rate is above the required N loss limit for the property but considered to be farming at GMP loss rate because of other factors not considered in Overseer calculation"
+            },
+            {
+              "text": "Additional nitrogen loss mitigation measures (excl those associated with irrigation, fertiliser or effluent) have been implemented which will help lower N losses."
+            }
+          ]
+        },
+        {
+          "code": "2",
+          "text": "Phosphorus and sediment losses from farming activities are minimised.",
+          "practices": [
+            {
+              "text": "High risk phosphorus and sediment loss farming practices have been identified. Measures in place to mitigate risks.",
+              "group": "P and sediment loss risks"
+            },
+            {
+              "text": "Critical source areas have been clearly identified and the nutrient and sediment losses from these area are appropriately managed",
+              "group": "P and sediment loss risks"
+            },
+            {
+              "text": "Soil nutrient status, specifically Olsen P, is maintained at or around the agronomic optimum levels",
+              "group": "P fertiliser applications"
+            },
+            {
+              "text": "Slow release phosphorus fertilisers are used where risk of Phosphorus loss from conventional P fertilisers are high.",
+              "group": "P fertiliser applications"
+            },
+            {
+              "text": "Minimum or no till cultivation techniques are used when high risk of run-off or flooding of cultivated paddocks.",
+              "group": "Cultivation"
+            },
+            {
+              "text": "Minimum or no till cultivation techniques are used when high risk of wind or water erosion.",
+              "group": "Cultivation"
+            },
+            {
+              "text": "Vegetated riparian margins of sufficient width are left to adequately filter any runoff from cultivated paddocks.",
+              "group": "Cultivation"
+            },
+            {
+              "text": "Drains are maintained with good shape and vegetation",
+              "group": "Drain management"
+            },
+            {
+              "text": "Measures in place to minimise the need for drain cleaning.",
+              "group": "Drain management"
+            },
+            {
+              "text": "Drain margins are planted to shade drain and reduce weed growth.",
+              "group": "Drain management"
+            },
+            {
+              "text": "Winter grazing blocks are located in low risk areas for phosphorus and sediment loss - pre planning undertaken",
+              "group": "Winter forage grazing"
+            },
+            {
+              "text": "Winter forage crops are located in areas of low risk from flooding, soil loss and land damage",
+              "group": "Winter forage grazing"
+            },
+            {
+              "text": "A grazing plan has been prepared and is being used as a guide for grazing particularly during wet winters and grazing high risk areas.",
+              "group": "Winter forage grazing"
+            },
+            {
+              "text": "Strip next to riparian margins is grazed last when break feeding winter feed crops",
+              "group": "Winter forage grazing"
+            },
+            {
+              "text": "Vegetated buffer strip of sufficient width are in place to filter any runoff from grazed fodder crop blocks.",
+              "group": "Winter forage grazing"
+            },
+            {
+              "text": "Vegetated buffer strip of sufficient width is left in the centre of gullies on hill blocks to filter any runoff. Strip next to the gully is grazed last.",
+              "group": "Winter forage grazing"
+            }
+          ]
+        },
+        {
+          "code": "3",
+          "text": "Manage the amount, timing and application of fertiliser inputs to match the predicted plant requirements and minimise nutrient losses.",
+          "practices": [
+            {
+              "text": "Plant analysis is used as an aid to determining crop requirements and fertiliser needs.",
+              "group": "Fertiliser rates"
+            },
+            {
+              "text": "Regular soil tests undertaken as aid to determining fertiliser needs",
+              "group": "Fertiliser rates"
+            },
+            {
+              "text": "Fertilizer application rates based on advisor's recommendations",
+              "group": "Fertiliser rates"
+            },
+            {
+              "text": "Industry approved tools (e.g. crop calculator) used to determine fertilizer rates",
+              "group": "Fertiliser rates"
+            },
+            {
+              "text": "Deep soil nitrogen testing is used as basis of determining nitrogen applications to crops",
+              "group": "Fertiliser rates"
+            },
+            {
+              "text": "Nitrogen applications to dairy effluent blocks take into account the nitrogen content in effluent",
+              "group": "Fertiliser rates"
+            },
+            {
+              "text": "Contractors used for fertiliser spreading are 'Spreadmark' certified",
+              "group": "Fertiliser spreading & placement"
+            },
+            {
+              "text": "Equipment used for spreading fertiliser is calibrated according to design specifications appropriate for the product used.",
+              "group": "Fertiliser spreading & placement"
+            },
+            {
+              "text": "GPS technologies are used for the placement of fertiliser",
+              "group": "Fertiliser spreading & placement"
+            },
+            {
+              "text": "No phosphorus fertiliser is applied in high risk months of May to September",
+              "group": "Fertiliser timing"
+            },
+            {
+              "text": "No nitrogen fertiliser is applied in the high risk months of May, June and July.",
+              "group": "Fertiliser timing"
+            },
+            {
+              "text": "Fertiliser is not applied when soils are at field capacity and/or soil temperatures are below 6 degrees",
+              "group": "Fertiliser timing"
+            }
+          ]
+        },
+        {
+          "code": "4",
+          "text": "Store and load fertiliser to minimise the risk of spillage, leaching and loss into waterbodies",
+          "practices": [
+            {
+              "text": "Fertiliser storage sites are designed and managed to avoid nutrient leaching loss to any water body."
+            },
+            {
+              "text": "Fertiliser is loaded in a way that minimises the risk of spillage resulting in leaching and losses to waterbodies."
+            }
+          ]
+        }
+      ],
+      "suggestedActions": [
+        "Obtain an updated nutrient budget for the property",
+        "Put in place a plan to reduce N losses from the property to a level at or below the NDA applied to the property.",
+        "Map the Critical source areas on the property and develop a plan for the management of these areas.",
+        "Lower soil Olsen P levels to around optimum levels for plant growth.",
+        "Leave wider buffer margins when cultivating next to waterways to ensure sufficient buffering and filtering of any runoff.",
+        "Review and update the current approach to drain cleaning and maintenance to minimise sediment and nutrient inputs into the drainage system",
+        "Where options exist, locate winter forage crops in lower risk paddocks away from waterways.",
+        "When planting winter forage crops on sloping land with gullies through it, leave the gullies unplanted to act as filter zones for any run-off.",
+        "Adjust nitrogen fertiliser applications to the effluent blocks to take into account N in the effluent.",
+        "Ensure that all fertiliser applied on the property by contractors, is applied by a contractor with Spreadmark Accreditation.",
+        "Ensure that all farm owned equipment used spreading fertiliser on the property, is correctly calibrated for the product used.",
+        "Ensure no nitrogen fertiliser is applied during the high leaching loss risk months of May, June and July unless justified with soil temperature and pasture growth data",
+        "Make all necessary changes to the fertiliser storage facility and loading area to ensure the risk of leaching and loss to waterways is minimised.",
+        "Make all necessary changes to the fertiliser loading arrangements to ensure the risk of leaching and loss to waterways is minimised."
+      ],
+      "evidence": [
+        "Critical source area maps, risk maps and details of mitigations; an updated Overseer nutrient budget if the auditor asks for one",
+        "Soil test results, fertiliser and application records, advisor recommendations, spreader calibration and proof of placement records, Spreadmark certification, soil nitrogen tests, crop calculators, GPS records",
+        "Intensive winter grazing plan: paddock selection, setbacks and buffer zones, grazing records and plans, contingencies for wet conditions"
+      ],
+      "pulseEvidence": [
+        "nitrogen",
+        "fertiliser",
+        "csa"
+      ],
+      "note": "Environment Canterbury's template also has OTOP and Waimakariri zone nutrient sheets with these same objectives and targets; the nitrogen loss limit that applies comes from your resource consent."
+    },
+    {
+      "key": "soil",
+      "title": "Cultivation and soil structure",
+      "optional": false,
+      "objectives": [
+        "The physical and biological condition of soils is maintained or improved in order to minimise the movement of sediment, phosphorus and other contaminants to waterways."
+      ],
+      "targets": [
+        {
+          "code": "1",
+          "text": "Farming activities are managed so as to not exacerbate erosion.",
+          "practices": [
+            {
+              "text": "'=IF(COUNTA(H8:H11)>0,\"ü\",\"\")"
+            },
+            {
+              "text": "Irrigation system is managed in such a way as to minimise the risk of erosion occurring as a result of the operation of the system.",
+              "group": "Erosion resulting from management of the irrigation system"
+            },
+            {
+              "text": "Immediate remedial action is taken to manage erosion caused through the application of irrigation water",
+              "group": "Erosion resulting from management of the irrigation system"
+            },
+            {
+              "text": "Appropriate measures are taken to minimise wind erosion risk when paddocks are cultivated",
+              "group": "Erosion resulting from cultivation practices"
+            },
+            {
+              "text": "Direct drilling and/or minimum tillage is used where there is a high risk of erosion or sediment run-off",
+              "group": "Erosion resulting from cultivation practices"
+            },
+            {
+              "text": "Cultivation is undertaken along the contour on sloping ground to reduce the erosion risk",
+              "group": "Erosion resulting from cultivation practices"
+            },
+            {
+              "text": "Strategic tree planting is retained or undertaken to protect key infrastructure from erosion (fences, tracks, buildings, public roads)",
+              "group": "Hill country erosion"
+            },
+            {
+              "text": "Eroding hill country areas on the property are identified and appropriately managed.",
+              "group": "Hill country erosion"
+            },
+            {
+              "text": "Farm tracks on hill country are designed in such a way that minimises the risk of erosion and soil loss (specify)",
+              "group": "Hill country erosion"
+            },
+            {
+              "text": "Eroding gullies are protected and planted with suitable tree species",
+              "group": "Streambank and gully erosion"
+            },
+            {
+              "text": "Containment structures such as debris dams are used to help stabilise eroding gullies",
+              "group": "Streambank and gully erosion"
+            },
+            {
+              "text": "Eroding streambanks on the property are identified and appropriately managed.",
+              "group": "Streambank and gully erosion"
+            },
+            {
+              "text": "Eroding areas with identified mahinga kai values are protected",
+              "group": "Streambank and gully erosion"
+            },
+            {
+              "text": "Effective measures are in place to reduce deer pacing erosion on fence lines (specify)",
+              "group": "Erosion due to grazing practices"
+            },
+            {
+              "text": "Fence lines/corners planted to reduce deer pacing behaviour and erosion",
+              "group": "Erosion due to grazing practices"
+            },
+            {
+              "text": "Shingle spread around troughs, on high use tracks and in gate ways to minimise loss of soil and run off",
+              "group": "Erosion due to grazing practices"
+            }
+          ]
+        },
+        {
+          "code": "2",
+          "text": "Farming practices are implemented that optimise infiltration of water into the soil profile and minimise run-off of water, sediment loss and erosion.",
+          "practices": [
+            {
+              "text": "Differences in soil susceptibility to compaction damage are recognised and farming practices are managed to minimise damage",
+              "group": "Soil compaction"
+            },
+            {
+              "text": "A wet weather grazing management plan in place to minimise soil damage. (ie. A plan 'B' if it gets wet)",
+              "group": "Soil compaction"
+            },
+            {
+              "text": "The risk of soil compaction from the grazing by cattle of winter forage crops is recognised. Appropriate management measures have been put in place to minimise the risk (specify)",
+              "group": "Soil compaction"
+            },
+            {
+              "text": "Passage of heavy machinery over high compaction risk soils is limited or avoided to minimise compaction risk",
+              "group": "Soil compaction"
+            },
+            {
+              "text": "Cattle are not grazed in low lying and other high-risk areas where soils can be easily compacted, pugged or eroded during storm events or in the wet season.",
+              "group": "Soil compaction"
+            },
+            {
+              "text": "Feed pads in place to minimise soil compaction",
+              "group": "Soil compaction"
+            },
+            {
+              "text": "Stubble is incorporated into the soil, rather than burning, to help improve soil structure",
+              "group": "Soil structure"
+            },
+            {
+              "text": "Cropping rotations are managed in such a way to help maintain and/or improve soil structure",
+              "group": "Soil structure"
+            },
+            {
+              "text": "Appropriate cultivation practices for the soil type and crop are used to maintain and/or enhance soil structure",
+              "group": "Soil structure"
+            }
+          ]
+        }
+      ],
+      "suggestedActions": [
+        "Put in place a plan to tackle the erosion issues on the property.",
+        "Put in place a plan to tackle the soil compaction issues on the property"
+      ],
+      "evidence": [
+        "Erosion: cultivation records",
+        "Soil structure: crop rotation records"
+      ],
+      "pulseEvidence": [
+        "erosion"
+      ]
+    },
+    {
+      "key": "effluent",
+      "title": "Animal effluent and solid animal waste",
+      "optional": false,
+      "objectives": [
+        "Animal effluent and solid animal waste is managed to minimise nutrient leaching and run-off"
+      ],
+      "targets": [
+        {
+          "code": "1",
+          "text": "Effluent systems meet industry Codes of Practice or an equivalent standard.",
+          "practices": [
+            {
+              "text": "All farm dairy effluent storage facilities installed on the property are designed in accordance with the Effluent Design Code of Practice"
+            },
+            {
+              "text": "No effluent is spread, over drains or water races, within 50m of bore, within 20m of public road, within 150m of residential dwelling"
+            },
+            {
+              "text": "No effluent is applied within 20 metres of a rivers, streams, or drains."
+            },
+            {
+              "text": "Backflow preventers installed on irrigation systems used for effluent irrigation."
+            },
+            {
+              "text": "All effluent from dairy sheds, yards, and feed pads is collected for land application"
+            }
+          ]
+        },
+        {
+          "code": "2",
+          "text": "The timing and rate of application of effluent and solid animal waste to land is managed so as to minimise the risk of contamination of groundwater or surface water bodies.",
+          "practices": [
+            {
+              "text": "Key effluent management risks have been identified and appropriate management measures are in place for the management of identified risks",
+              "group": "Risk identification and emergency management"
+            },
+            {
+              "text": "Immediate action taken when incidents occur. Includes rectifying problem, cleaning up and putting in place actions to reduce risk of recurrence.",
+              "group": "Risk identification and emergency management"
+            },
+            {
+              "text": "Emergency management – major risks identified & emergency procedures in place",
+              "group": "Risk identification and emergency management"
+            },
+            {
+              "text": "Effluent system is capable of delivering the correct amount of effluent for soil type and slope",
+              "group": "Effluent irrigation system"
+            },
+            {
+              "text": "Application equipment is tested annually to ensure that it is applying effluent uniformly at a depth appropriate to the design specifications",
+              "group": "Effluent irrigation system"
+            },
+            {
+              "text": "Effluent is applied at depths/rates that do not lead to ponding or runoff",
+              "group": "Effluent irrigation system"
+            },
+            {
+              "text": "Effluent is not applied when soils are saturated or near field capacity",
+              "group": "Effluent irrigation system"
+            },
+            {
+              "text": "Effluent is spread over the whole of the available area",
+              "group": "Effluent spreading"
+            },
+            {
+              "text": "Effluent application area of at least 8ha/100 cows is available for spreading",
+              "group": "Effluent spreading"
+            },
+            {
+              "text": "Appropriate buffers are in place between effluent discharge activities and streams, rivers, drains, springs, and wetlands.",
+              "group": "Effluent spreading"
+            },
+            {
+              "text": "Fertiliser requirements for the effluent block/s are calculated taking into consideration the timing and amount of effluent applied.",
+              "group": "Effluent and fertiliser applications"
+            },
+            {
+              "text": "GPS technology is used to assist with the placement of effluent spreading",
+              "group": "Effluent application and technology"
+            },
+            {
+              "text": "Appropriate fail safe device installed on effluent irrigator",
+              "group": "Effluent application and technology"
+            }
+          ]
+        },
+        {
+          "code": "3",
+          "text": "Sufficient and suitable storage is available to enable animal effluent and washdown water to be stored when soil conditions are unsuitable for application.",
+          "practices": [
+            {
+              "text": "Effluent storage is the greater of the regulatory requirement or the calculated storage using the Dairy Effluent Storage Calculator"
+            },
+            {
+              "text": "Effluent storage facilities are constructed from materials that prevent effluent contaminating surface or ground water"
+            },
+            {
+              "text": "Sufficient storage capacity is available to ensure that effluent does not need to be applied when soil conditions are near field capacity."
+            },
+            {
+              "text": "Effluent storage is managed to ensure effluent is only stored when required and level kept as low as practical, maximising storage availability"
+            },
+            {
+              "text": "Effluent solids are stored on an impermeable surface"
+            },
+            {
+              "text": "Ponds are managed in such a way to ensure solids are not accumulating and becoming anaerobic in the pond"
+            }
+          ]
+        },
+        {
+          "code": "4",
+          "text": "Staff are trained in the operation, maintenance and use of effluent storage and application systems.",
+          "practices": [
+            {
+              "text": "Staff are trained to ensure they understand the management of the system and appropriate decision making process for when and where to apply effluent."
+            }
+          ]
+        }
+      ],
+      "suggestedActions": [
+        "Identify key effluent management risks and put in place procedures to manage for these risks",
+        "Increase the amount of effluent storage which is available",
+        "Install a backflow preventer as required by consent requirement.",
+        "Manage effluent storage so as effluent is only stored when required and the level of the pond kept as low as practical at all times.",
+        "Upgrade effluent solid storage area to ensure solids are stored on an impermeable surface and that there is no runoff to impermeable surfaces.",
+        "Assess options and upgrade the irrigation system used for effluent spreading.",
+        "Make adjustments to the effluent spreader to ensure it is applying the correct amount of effluent",
+        "When spreading effluent maintain required buffer margins around waterways, roads, houses, bores and sites of known mahinga kai value.",
+        "Provide adequate training on the operation and maintenance of the effluent system for staff with effluent management responsibilities."
+      ],
+      "evidence": [
+        "Environment Canterbury monitoring compliance reports",
+        "Storage: effluent storage calculator report, field observation, solid effluent or compost export details",
+        "Application: discharge area map, effluent risk areas map, application records, soil moisture records, bucket test results, maintenance records",
+        "Staff training records"
+      ],
+      "pulseEvidence": [
+        "effluent",
+        "effluent_ponds",
+        "certifications"
+      ]
+    },
+    {
+      "key": "waterbody",
+      "title": "Waterbodies (wetlands, riparian areas, drains, rivers, lakes, springs)",
+      "optional": false,
+      "objectives": [
+        "Wetlands, riparian areas and the margins of surface waterbodies are managed to avoid damage to the bed and margins of the water body, and to avoid the direct input of nutrients, sediment, and microbial pathogens."
+      ],
+      "targets": [
+        {
+          "code": "1",
+          "text": "Stock is excluded from waterbodies in accordance with regional council rules or any granted resource consent.",
+          "practices": [
+            {
+              "text": "Stock are excluded from all waterways and wetlands as per Regional Council requirements"
+            },
+            {
+              "text": "All waterways crossings for cattle or deer are either bridged or culverted"
+            },
+            {
+              "text": "Ephemeral waterways are not grazed when there is surface water flow."
+            },
+            {
+              "text": "Stock are excluded from waterways, wetlands, springs, and riparian margins with known mahinga kai values."
+            }
+          ]
+        },
+        {
+          "code": "2",
+          "text": "Vegetated riparian margins of sufficient width are maintained to minimise nutrient, sediment and microbial pathogen losses to waterbodies.",
+          "practices": [
+            {
+              "text": "Short to medium term riparian planting programme prepared for the property and plan in process of being implemented"
+            },
+            {
+              "text": "Low points next to waterways are identified and wider riparian margins are left in these areas to better filter runoff."
+            },
+            {
+              "text": "Enhancement programme in place for areas on the property which are identified as significant wetlands"
+            },
+            {
+              "text": "Appropriately riparian margins are left along waterways to capture run off from land, stabilise banks, control the growth of aquatic weeds, and increase habitat value"
+            }
+          ]
+        },
+        {
+          "code": "3",
+          "text": "Farm tracks, gateways, water troughs, self-feeding areas, stock camps wallows and other farming activities that are potential sources of sediment, nutrient and microbial loss are located so as to minimise the risks to surface water quality.",
+          "practices": [
+            {
+              "text": "Runoff from stock tracks and races is directed away from waterways or filtered trough riparian buffers"
+            },
+            {
+              "text": "Runoff from gateways, water troughs, stock feeding areas and stock yards is directed away from waterways or filtered through riparian buffers"
+            },
+            {
+              "text": "Runoff from stock camp wallows is directed away from waterways or filtered through riparian buffers"
+            },
+            {
+              "text": "Deer are provided with separate out of creek wallow areas"
+            }
+          ]
+        },
+        {
+          "code": "4",
+          "text": "Mahinga kai values are protected as a result of measures taken to protect and enhance water quality and stream health",
+          "practices": [
+            {
+              "text": "Mahinga kai value sites on the property have been identified and measures have been taken to protect and enhance these sites."
+            }
+          ]
+        }
+      ],
+      "suggestedActions": [
+        "Exclude stock from all waterways on the property in accordance with regional council rules",
+        "Put in place a programme to ensure that all waterways crossings for cattle are either bridged or culverted",
+        "Put in place a policy that ephemeral waterways will not be grazed when there is surface water flow in these waterways.",
+        "Identify any waterways, wetlands, springs, and riparian margins with known mahinga kai values and exclude stock from these areas..",
+        "Increase the width of riparian margins next to waterways and drains",
+        "Fence out low spots adjacent to waterways to improve the filtering of runoff from adjoining paddocks",
+        "Prepare and implement a riparian planting programme for the property",
+        "Prepare and implement a wetland management programme for specific wetlands on the property",
+        "Prepare and implement a specific programme for enhancing Mahinga kai habitat and/or sites on the property",
+        "Put in place specific measures to eliminate runoff to waterways from tracks, races, troughs, self feeding areas, stock yards and stock camp wallows"
+      ],
+      "evidence": [
+        "Waterways and riparian: planting plans, photos of plantings, purchase receipts",
+        "Livestock: evidence of compliance with Environment Canterbury rules, fencing, stock exclusion plan",
+        "Mahinga kai: maps of all waterways, drains with water, wetlands, springs and riparian areas, with their management and planned enhancement"
+      ],
+      "pulseEvidence": [
+        "waterways",
+        "riparian",
+        "crossings",
+        "fences"
+      ]
+    },
+    {
+      "key": "point_source",
+      "title": "Point sources (offal pits, farm rubbish pits, silage pits)",
+      "optional": false,
+      "objectives": [
+        "The number and location of pits are managed to minimise risks to health and water quality."
+      ],
+      "targets": [
+        {
+          "code": "1",
+          "text": "All on-farm silage, offal pit and rubbish dump discharges are managed to avoid direct discharges of contaminants to groundwater or surface water.",
+          "practices": [
+            {
+              "text": "Silage pit located in areas where there is no risk of contamination of groundwater or surface waterway",
+              "group": "Silage"
+            },
+            {
+              "text": "Risk of leachate from silage pits identified and managed",
+              "group": "Silage"
+            },
+            {
+              "text": "No silage pits are located in areas of Mahinga kai value",
+              "group": "Silage"
+            },
+            {
+              "text": "Offal pit is located in an area where there is no risk of contamination of ground or surface water",
+              "group": "Offal pits"
+            },
+            {
+              "text": "No offal pits are located in areas adjacent to sites with mahinga kai value",
+              "group": "Offal pits"
+            },
+            {
+              "text": "Farm rubbish dump located in an area where there is no risk of contamination of ground or surface water",
+              "group": "Rubbish dumps"
+            },
+            {
+              "text": "No rubbish pits are located in areas adjacent to sites with Mahinga kai value",
+              "group": "Rubbish dumps"
+            }
+          ]
+        }
+      ],
+      "suggestedActions": [
+        "Relocate offal pit from its current location because of the risk of ground or surface water contamination.",
+        "Relocate silage pit/stacks from its current location because of the risk of ground or surface water contamination.",
+        "Relocate rubbish pit from its current location because of the risk of ground or surface water contamination."
+      ],
+      "evidence": [
+        "Offal, silage and rubbish pits: pit location map, contingency plan, visual inspection"
+      ],
+      "pulseEvidence": [
+        "point_sources"
+      ]
+    },
+    {
+      "key": "water_use",
+      "title": "Water use (excluding irrigation water)",
+      "optional": false,
+      "objectives": [
+        "To use water efficiently ensuring that actual; use of water is monitored and efficient."
+      ],
+      "targets": [
+        {
+          "code": "1",
+          "text": "Actual water use is efficient for the end use.",
+          "practices": [
+            {
+              "text": "Annual water use checklist completed"
+            },
+            {
+              "text": "All water use on the farm is measured and monitored (excluding for houses/domestic use)"
+            },
+            {
+              "text": "Water is used efficiently in the dairy shed"
+            },
+            {
+              "text": "Reticulated water system is managed and maintained to avoid wasted water"
+            }
+          ]
+        }
+      ],
+      "suggestedActions": [
+        "Prepare a water use checklist for use on farm",
+        "Ensure all water takes are metered as required under Regional Council rules.",
+        "Upgrade dairy shed water use to ensure water is used efficiently",
+        "Upgrade reticulated water system to ensure water is used efficiently"
+      ],
+      "evidence": [
+        "Water use data, maintenance records, water efficiency calculations"
+      ],
+      "pulseEvidence": [
+        "water_assets"
+      ]
+    },
+    {
+      "key": "mahinga_kai_selwyn",
+      "title": "Mahinga kai – Selwyn Te Waihora (Cultural Landscape Values Management Area)",
+      "optional": true,
+      "objectives": [
+        "To protect mahinga kai and manage waterways and drains recognising their cultural and ecological sensitivity to discharges of contaminants within thew Cultural Landscape Values Management Area"
+      ],
+      "targets": [
+        {
+          "code": "1",
+          "text": "Mahinga kai values are protected by implementing all other Farm Environment Plan Objectives and Targets taking mahinga kai values into account",
+          "practices": [
+            {
+              "text": "Irrigation Management Objective receive a High Level of Confidence"
+            },
+            {
+              "text": "Nutrient Management Objectives receives a High Level of Confidence"
+            },
+            {
+              "text": "Soil Management Objective receives a High Level of Confidence"
+            },
+            {
+              "text": "Collected Animal Effluent Management Objective receives a High Level of Confidence"
+            },
+            {
+              "text": "Waterbody Management Objective receives a High Level of Confidence"
+            },
+            {
+              "text": "Point source Objective receives a High Level of Confidence"
+            },
+            {
+              "text": "Water use receives a High Level of Confidence"
+            }
+          ]
+        },
+        {
+          "code": "2",
+          "text": "Mahinga kai species and habitats are protected when drain management and vegetation clearance occurs.",
+          "practices": [
+            {
+              "text": "Practices are consistent with Selwyn-Waihora: A guide to managing your drains (Waihora Ellesmere Trust)."
+            },
+            {
+              "text": "Excavators are not used for drain clearance between Nov and April where eels are present"
+            },
+            {
+              "text": "In īnanga spawning areas disturbance is avoided between February and November"
+            },
+            {
+              "text": "To protect groundwater quality drains are not deepened below the confining layer."
+            },
+            {
+              "text": "No vegetation clearance is undertaken in the wet season."
+            },
+            {
+              "text": "Drain material is disposed of in a manner that minimises risk of sediment loss back to waterbodies and damage to mahinga kai species and habitats"
+            }
+          ]
+        },
+        {
+          "code": "3",
+          "text": "Mahinga kai habitats and species are sustained through the management of remnant native vegetation and wetlands",
+          "practices": [
+            {
+              "text": "Identified ways to enhance on farm biodiversity."
+            },
+            {
+              "text": "Areas of remnant native vegetation, wetlands and springs are being protected."
+            },
+            {
+              "text": "An active programme to control or remove pest species is in place"
+            },
+            {
+              "text": "Habitat and corridors for mahinga kai species exist."
+            },
+            {
+              "text": "Degraded wetlands in the CLVMA are being restored."
+            }
+          ]
+        },
+        {
+          "code": "4",
+          "text": "Properties within Selwyn District Council Drainage Scheme comply with any District Council Discharge of Land Drainage Water resource consent",
+          "practices": [
+            {
+              "text": "Property compliant with District Council Discharge of Land Drainage Water resource consent"
+            }
+          ]
+        }
+      ],
+      "suggestedActions": [
+        "Undertake required actions for other management areas to lift their level of confidence ratings.",
+        "Update drain management practices to ensure practices are consistent with the guidelines; \"A guide to managing your drains.\"",
+        "Prepare and implement a Mahinga kai enhancement plan for the property.",
+        "Ensure compliance with District Council Discharge of Land Drainage Water resource consent"
+      ],
+      "evidence": [
+        "Maps of all waterways, drains with water, wetlands, springs, riparian areas and remnant native vegetation, with their management and planned enhancement"
+      ],
+      "pulseEvidence": [
+        "mahinga_kai",
+        "waterways"
+      ],
+      "note": "Only for farms in the Selwyn Te Waihora Cultural Landscape Values Management Area whose consent includes it."
+    },
+    {
+      "key": "mahinga_kai_otop",
+      "title": "Mahinga kai – OTOP zone",
+      "optional": true,
+      "objectives": [
+        "To protect mahinga kai values"
+      ],
+      "targets": [
+        {
+          "code": "1",
+          "text": "Mahinga kai values are protected by implementing all other Farm Environment Plan Objectives and Targets taking mahinga kai values into account",
+          "practices": [
+            {
+              "text": "Irrigation Management Objective receive a High Level of Confidence"
+            },
+            {
+              "text": "Nutrient Management Objectives receives a High Level of Confidence"
+            },
+            {
+              "text": "Soil Management Objective receives a High Level of Confidence"
+            },
+            {
+              "text": "Collected Animal Effluent Management Objective receives a High Level of Confidence"
+            },
+            {
+              "text": "Waterbody Management Objective receives a High Level of Confidence"
+            },
+            {
+              "text": "Point source Objective receives a High Level of Confidence"
+            },
+            {
+              "text": "Water use receives a High Level of Confidence"
+            }
+          ]
+        },
+        {
+          "code": "2",
+          "text": "Farming activities are unertaken in a manner that minimises adverse effects on existing indigenous vegetation",
+          "practices": [
+            {
+              "text": "Areas of existing indigenous vegetation on the property have been identified and management practices in place to minimise any adverse effects from farming activities."
+            }
+          ]
+        },
+        {
+          "code": "3",
+          "text": "Mahinga kai habitats and species are sustained through the management of remnant native vegetation and wetlands",
+          "practices": [
+            {
+              "text": "Areas of remnant native vegetation, wetlands and springs are being protected."
+            },
+            {
+              "text": "An active programme to control or remove pest species is in place"
+            },
+            {
+              "text": "Habitat and corridors for mahinga kai species exist."
+            }
+          ]
+        },
+        {
+          "code": "4",
+          "text": "Managing pest plants in accordance with regional council rules",
+          "practices": []
+        }
+      ],
+      "suggestedActions": [
+        "Undertake required actions for other management areas to lift their level of confidence ratings.",
+        "Update drain management practices to ensure practices are consistent with the guidelines; \"A guide to managing your drains.\"",
+        "Prepare and implement a Mahinga kai enhancement plan for the property."
+      ],
+      "evidence": [],
+      "pulseEvidence": [
+        "mahinga_kai",
+        "waterways"
+      ],
+      "note": "Only for farms in the Orari-Temuka-Opihi-Pareora zone whose consent includes it."
+    },
+    {
+      "key": "rock_art_otop",
+      "title": "Rock art (tuhituhi neherā) – OTOP zone",
+      "optional": true,
+      "objectives": [
+        "To protect tuhituhi Neherā sites and the historic, ecological and Ngai Tahu values associated with these sites and their surroundings"
+      ],
+      "targets": [
+        {
+          "code": "1",
+          "text": "Farming practices are managed to protech tuhituhi neherā sites by avoiding effects that may damage or destroy these sites and the values associated with these sites.",
+          "practices": []
+        },
+        {
+          "code": "2",
+          "text": "Stock are excluded from tuthituhi Neherā sites",
+          "practices": []
+        }
+      ],
+      "suggestedActions": [],
+      "evidence": [],
+      "pulseEvidence": [],
+      "note": "Only for OTOP farms whose consent includes the rock art management area. Environment Canterbury's template has no listed practices for it; the auditor guidance covers how it is assessed."
+    },
+    {
+      "key": "biodiversity_otop",
+      "title": "Biodiversity – OTOP zone",
+      "optional": true,
+      "objectives": [
+        "To protect and enhance instream biodiversity values."
+      ],
+      "targets": [
+        {
+          "code": "1",
+          "text": "On the map or aerial photograph of waterbodies required under Part A of this Schedule, specify the location of any spring heads, wetlands and spring-fed streams on the property or within the farming enterprise to recognise their high instream biodiversity values.",
+          "practices": []
+        },
+        {
+          "code": "2",
+          "text": "Prioritise achievement of the targets for Management Area: Waterbody Management for any spring heads, wetlands and spring-fed streams so as to protect and enhance the instream biodiversity values.",
+          "practices": []
+        }
+      ],
+      "suggestedActions": [],
+      "evidence": [],
+      "pulseEvidence": [
+        "springs_wetlands"
+      ],
+      "note": "Only for OTOP farms whose consent includes it."
+    },
+    {
+      "key": "mahinga_kai_waitaki",
+      "title": "Mahinga kai – Upper Waitaki",
+      "optional": true,
+      "objectives": [
+        "To protect mahinga kai values"
+      ],
+      "targets": [
+        {
+          "code": "1",
+          "text": "Mahinga kai values of surface water bodies on property are recognised by achieving other objectives and targets in the FEP",
+          "practices": [
+            {
+              "text": "Current practices on track to achieve irrigation objective"
+            },
+            {
+              "text": "Current practices on track to achieve nutrient objective"
+            },
+            {
+              "text": "Current practices on track to achieve soils objective"
+            },
+            {
+              "text": "Current practices on track to achieve effluent objective"
+            },
+            {
+              "text": "Current practices ob track to achieve waterbody objective"
+            },
+            {
+              "text": "Current practices on track to achieve point source objective"
+            },
+            {
+              "text": "Current practices on track to achieve water use objective"
+            }
+          ]
+        },
+        {
+          "code": "2",
+          "text": "Mahinga kai values of surface water bodies on property are recognised by maintaining existing indigenous vegetation in accordance with regional and/or district council rules or resource consent conditions.",
+          "practices": [
+            {
+              "text": "Indigenous vegetation on property as identified through District Plan requirements is protected"
+            },
+            {
+              "text": "Indigenous vegetation on property as identified through Regional Plan requirements is protected"
+            },
+            {
+              "text": "Indigenous vegetation on property as identified through resource consent conditions is protected"
+            }
+          ]
+        },
+        {
+          "code": "3",
+          "text": "Mahinga kai values of surface water bodies on property are recognised by identifiying opportunities to undertake additional plantings of indigenous vegetation and carry out and manage additional plantings.",
+          "practices": [
+            {
+              "text": "Sites for additional plantings of indigenous species identified"
+            },
+            {
+              "text": "Indigenous planting and maintenance programme in place."
+            }
+          ]
+        },
+        {
+          "code": "4",
+          "text": "Mahinga kai values of surface water bodies on property are recognised by undertaking farming activities in a manner that minimises adverse effects on existing indigenous vegetation and additional plantings of indigenous vegetation",
+          "practices": [
+            {
+              "text": "Current practices on track as per Target 1 above"
+            }
+          ]
+        }
+      ],
+      "suggestedActions": [
+        "Complete proposed actions as identifed in other management areas",
+        "Protect areas of indigenous vegetation on the property as identified trhough District Plan, Regional Plan and/or resource consent condition.",
+        "Develop and implement an indigenous planting programme for the property."
+      ],
+      "evidence": [
+        "Maps of all waterways, drains with water, wetlands, springs, riparian areas and remnant native vegetation, with their management and planned enhancement"
+      ],
+      "pulseEvidence": [
+        "mahinga_kai",
+        "riparian"
+      ],
+      "note": "Only for Upper Waitaki farms whose consent includes it."
+    },
+    {
+      "key": "biodiversity_waitaki",
+      "title": "Biodiversity – Upper Waitaki",
+      "optional": true,
+      "objectives": [
+        "To protect and enhance instream biodiversity values."
+      ],
+      "targets": [
+        {
+          "code": "1",
+          "text": "On the map or aerial photograph of waterbodies required under Part A of this Schedule, specify the location of any spring heads, wetlands and spring-fed streams on the property or within the farming enterprise to recognise their high instream biodiversity values.",
+          "practices": []
+        },
+        {
+          "code": "2",
+          "text": "Prioritise achievement of the targets for Management Area: Waterbody Management for any spring heads, wetlands and spring-fed streams so as to protect and enhance the instream biodiversity values.",
+          "practices": []
+        }
+      ],
+      "suggestedActions": [],
+      "evidence": [
+        "Maps of all springheads, wetlands and spring-fed streams; plans for planting, enhancement and protection, and purchase receipts"
+      ],
+      "pulseEvidence": [
+        "springs_wetlands"
+      ],
+      "note": "Only for Upper Waitaki farms whose consent includes it."
+    }
+  ],
+  "actionCategories": [],
+  "actionGuidance": "List the additional actions you will take to meet each objective and target, with a date by when, and keep their progress up to date (the template's Summary of Additional Actions).",
+  "audit": {
+    "summary": "The auditor gives each target and objective a level of confidence (High, Medium or Low), and the overall grade follows from them. The next audit is due from the date of this audit, unless your consent says otherwise. After a change of management or a significant change in farm system, an audit is due within 1 year.",
+    "grades": [
+      {
+        "grade": "A",
+        "meaning": "Compliant and achieving good management practice (every objective High)",
+        "nextAudit": "3 years (4 years for farms in an irrigation scheme or principal water supplier with a nitrogen loss limit, or an HWRRP collective)"
+      },
+      {
+        "grade": "B",
+        "meaning": "Compliant and on track to achieve good management practice by the next audit",
+        "nextAudit": "2 years"
+      },
+      {
+        "grade": "C",
+        "meaning": "Non-compliant and not achieving good management practice",
+        "nextAudit": "1 year"
+      },
+      {
+        "grade": "D",
+        "meaning": "Serious non-compliance and not achieving good management practice (any objective Low)",
+        "nextAudit": "6 months"
+      }
+    ],
+    "source": "Environment Canterbury, Canterbury Certified FEP Auditor Manual v4.0 (November 2022), Table 2; Farm Environment Plans page (grade meanings)"
+  },
+  "certificationFields": [
+    {
+      "key": "auditor",
+      "label": "Auditor and company"
+    },
+    {
+      "key": "audited_on",
+      "label": "Date of last audit"
+    },
+    {
+      "key": "audit_grade",
+      "label": "Audit grade"
+    },
+    {
+      "key": "next_audit_by",
+      "label": "Next audit due"
+    }
+  ]
+}

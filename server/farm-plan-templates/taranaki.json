@@ -1,0 +1,22 @@
+{
+  "extends": "national",
+  "key": "taranaki",
+  "region": "Taranaki",
+  "council": "Taranaki Regional Council",
+  "councilUrl": "https://www.trc.govt.nz/environment/working-together/farm-and-property-plans",
+  "title": "Freshwater farm plan",
+  "checkedOn": "2026-12-16",
+  "status": "Taranaki Regional Council offers free farm plans (riparian management on the ring plain, hill country erosion, wetland and habitat protection, pest control). Nationally the freshwater farm plan rollout is paused until the changed regulations are finalised (Ministry for the Environment).",
+  "councilPageRead": true,
+  "notes": [
+    "A council riparian or hill country farm plan can feed the waterway, planting and erosion parts of this plan."
+  ],
+  "sources": [
+    {
+      "title": "Farm and property plans",
+      "publisher": "Taranaki Regional Council",
+      "url": "https://www.trc.govt.nz/environment/working-together/farm-and-property-plans",
+      "version": "Read on 16 December 2026"
+    }
+  ]
+}

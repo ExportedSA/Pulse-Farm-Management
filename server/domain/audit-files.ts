@@ -18,24 +18,29 @@ export function packFileName(pack: TwelveMonthPack, ext: string) {
 // The PDF's built-in fonts only have Western European letters (Windows-1252). Macrons and other
 // letters are shown without their accent (Pūkeko → Pukeko); the CSV files keep the exact text.
 const WIN_1252_EXTRA = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
-let changed = false;
-function pdfText(value: string): string {
-  let out = '';
-  for (const ch of value) {
-    const code = ch.codePointAt(0)!;
-    if ((code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff) || WIN_1252_EXTRA.includes(ch) || ch === '\n') {
-      out += ch;
-      continue;
+/** Text for a PDF made with the built-in fonts; says afterwards whether any letter lost its accent */
+export function pdfTextTracker() {
+  let changed = false;
+  const text = (value: string): string => {
+    let out = '';
+    for (const ch of value) {
+      const code = ch.codePointAt(0)!;
+      if ((code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff) || WIN_1252_EXTRA.includes(ch) || ch === '\n') {
+        out += ch;
+        continue;
+      }
+      const plain = ch.normalize('NFD').replace(/[̀-ͯ]/g, '');
+      out += plain && plain !== ch && /^[\x20-\x7e]+$/.test(plain) ? plain : '?';
+      changed = true;
     }
-    const plain = ch.normalize('NFD').replace(/[̀-ͯ]/g, '');
-    out += plain && plain !== ch && /^[\x20-\x7e]+$/.test(plain) ? plain : '?';
-    changed = true;
-  }
-  return out;
+    return out;
+  };
+  return { text, get changed() { return changed; } };
 }
 
 export function packPdf(pack: TwelveMonthPack, sharedWith?: string): Buffer {
-  changed = false;
+  const tracker = pdfTextTracker();
+  const pdfText = tracker.text;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const width = doc.internal.pageSize.getWidth();
   const margin = 12;
@@ -105,7 +110,7 @@ export function packPdf(pack: TwelveMonthPack, sharedWith?: string): Buffer {
     doc.setFontSize(7).setTextColor(120);
     doc.text(`${pdfText(pack.farmName ?? '')} · audit pack ${period} · page ${i} of ${pages}`, margin, doc.internal.pageSize.getHeight() - 6);
   }
-  if (changed) {
+  if (tracker.changed) {
     doc.setPage(1);
     doc.setFontSize(8).setTextColor(90).text(
       'Letters this PDF can’t show (such as macrons) are printed without their accent. The CSV files keep the exact text.',

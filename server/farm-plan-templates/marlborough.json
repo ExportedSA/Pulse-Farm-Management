@@ -1,0 +1,20 @@
+{
+  "extends": "national",
+  "key": "marlborough",
+  "region": "Marlborough",
+  "council": "Marlborough District Council",
+  "councilUrl": "https://www.marlborough.govt.nz/environment/freshwater-farm-plans",
+  "title": "Freshwater farm plan",
+  "checkedOn": "2026-12-16",
+  "status": "Marlborough District Council says freshwater farm plans will remain with a higher farm size threshold and industry certification and audit options, and implementation is paused while the RMA reform progresses.",
+  "councilPageRead": true,
+  "notes": [],
+  "sources": [
+    {
+      "title": "Freshwater farm plans",
+      "publisher": "Marlborough District Council",
+      "url": "https://www.marlborough.govt.nz/environment/freshwater-farm-plans",
+      "version": "Read on 16 December 2026"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../db';
 import { assetType as assetTypeOf, ASSETS_LAYER } from '@shared/map-assets';
+import { FRESHWATER_LAYER, freshwaterProperties, freshwaterType } from '@shared/farm-plan';
 
 // Farm map: paddock boundaries (versioned), display layers, drawn features, saved views and
 // an edit history. Shapes are stored as PostGIS geography, so areas and intersections are
@@ -37,7 +38,20 @@ export const DEFAULT_LAYERS: { key: string; name: string; color: string; fillOpa
   { key: 'poi', name: 'Points of interest', color: '#1971c2', fillOpacity: 0.2 },
   // Troughs, gates, bores, water lines, ... (features with an asset type, build guide M1)
   { key: ASSETS_LAYER, name: 'Farm assets', color: '#339af0', fillOpacity: 0.2 },
+  // Waterways, wetlands, critical source areas, erosion and the rest, for the farm plan (build guide C4)
+  { key: FRESHWATER_LAYER, name: 'Freshwater (farm plan)', color: '#1c7ed6', fillOpacity: 0.25 },
 ];
+
+/** A feature on the freshwater layer says what it is (properties.waterType), drawn as a shape that type can be */
+function checkFreshwater(layerKey: string, kind: string, properties: Record<string, unknown> | undefined) {
+  if (layerKey !== FRESHWATER_LAYER) return properties;
+  const parsed = freshwaterProperties.safeParse(properties ?? {});
+  if (!parsed.success) throw new MapError(properties?.waterType ? "Check the freshwater feature's details" : 'Say what this freshwater feature is');
+  const t = freshwaterType(parsed.data.waterType)!;
+  const shape = kind === 'circle' ? 'polygon' : kind;
+  if (!(t.shapes as readonly string[]).includes(shape)) throw new MapError(`Draw a ${t.label.toLowerCase()} as a ${t.shapes.map(x => x === 'line' ? 'line' : x === 'point' ? 'point' : 'area').join(' or ')}`);
+  return { ...(properties ?? {}), ...parsed.data };
+}
 
 export const rowsOf = (r: any) => (r?.rows ?? r) as any[];
 /**
@@ -377,6 +391,7 @@ export async function createFeature(farmId: string, userId: string, input: { lay
     kindMatches(input.kind, input.geometry);
     checkAssetType(input.assetType, input.kind);
     if (input.kind === 'circle' && !(Number(input.radiusM) > 0)) throw new MapError('A circle needs a radius');
+    input = { ...input, properties: checkFreshwater(layer.key, input.kind, input.properties) };
     const geom = input.kind === 'polygon' ? geomSql(input.geometry, 'area') : geomSql(input.geometry, 'any');
     await checkShape(tx, geom, input.kind === 'polygon' ? 'area' : 'any', input.geometry);
     const [row] = rowsOf(await tx.execute(sql`
@@ -399,9 +414,15 @@ export async function updateFeature(farmId: string, userId: string, id: string, 
     if (f.locked) throw new MapError(`"${f.layer_name}" is locked. Unlock it to change it.`, 409);
     // Someone else saved a change since this was loaded: don't overwrite it silently
     if (input.version != null && input.version !== f.version) throw new MapError('This was changed by someone else since you opened it. Reload to see their change.', 409);
+    let layerKey: string | null = null;
     if (input.layerId && input.layerId !== f.layer_id) {
       const target = await layerOf(tx, farmId, input.layerId);
       if (target.locked) throw new MapError(`"${target.name}" is locked`, 409);
+      layerKey = target.key;
+    }
+    layerKey ??= rowsOf(await tx.execute(sql`SELECT key FROM map_layers WHERE id = ${f.layer_id}`))[0]?.key;
+    if (layerKey === FRESHWATER_LAYER && (input.properties || input.layerId)) {
+      input = { ...input, properties: checkFreshwater(layerKey, f.kind, input.properties ?? f.properties) };
     }
     if (input.assetType !== undefined) checkAssetType(input.assetType, f.kind);
     let geomUpdate = sql`geom`;

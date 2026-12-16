@@ -139,6 +139,7 @@ const menuItems = [
     subItems: [
       { title: "Health & Safety", url: "/app/compliance" },
       { title: "NAIT", url: "/app/nait" },
+      { title: "Farm plan (FEP / FWFP)", url: "/app/farm-plan" },
     ],
   },
   

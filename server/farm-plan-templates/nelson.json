@@ -1,0 +1,20 @@
+{
+  "extends": "national",
+  "key": "nelson",
+  "region": "Nelson",
+  "council": "Nelson City Council",
+  "councilUrl": "https://www.nelson.govt.nz/6environment/rural-land-hub/freshwater-farm-plans",
+  "title": "Freshwater farm plan",
+  "checkedOn": "2026-12-16",
+  "status": "Nelson City Council says freshwater farm plans will build on farm plans already in use, for farms over the thresholds, and plans will include the council's catchment context (CCCV) document, risks, actions and NES-F requirements.",
+  "councilPageRead": true,
+  "notes": [],
+  "sources": [
+    {
+      "title": "Freshwater Farm Plans",
+      "publisher": "Nelson City Council",
+      "url": "https://www.nelson.govt.nz/6environment/rural-land-hub/freshwater-farm-plans",
+      "version": "Read on 16 December 2026"
+    }
+  ]
+}
