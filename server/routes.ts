@@ -22,6 +22,7 @@ import chatRouter from "./routes/chat";
 import complianceRouter from "./routes/compliance";
 import jobsRouter from "./routes/jobs";
 import visitorRouter from "./visitor-routes";
+import { auditPacksRouter, auditShareRouter } from "./routes/audit-packs";
 import vehicleRouter from "./vehicle-routes";
 import mapRouter from "./map-routes";
 import rosterRouter from "./routes/roster";
@@ -95,9 +96,9 @@ import {
   insertAlertSchema,
 } from "@shared/schema";
 
-// API paths open without signing in: signing in, health checks, and a visitor signing in at
-// the farm gate by QR code
-const PUBLIC_API = [/^\/auth(\/|$)/, /^\/health(\/db)?$/, /^\/visitor\/(qr|signin|signout)\//, /^\/billing\/webhook$/];
+// API paths open without signing in: signing in, health checks, a visitor signing in at the farm
+// gate by QR code, and an auditor opening a shared audit pack (read-only, logged; routes/audit-packs.ts)
+const PUBLIC_API = [/^\/auth(\/|$)/, /^\/health(\/db)?$/, /^\/visitor\/(qr|signin|signout)\//, /^\/billing\/webhook$/, /^\/audit-share\//];
 
 // The farm a request works in: the one in the user's token, while they're still an active
 // member of it. Checked at most once a minute per user and farm.
@@ -295,6 +296,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Budgeting & Forecasting routes
   app.use("/api/budgeting", requireAuth, budgetingRouter);
   
+  // 12-month audit pack and the read-only links shared with auditors (build guide C5)
+  app.use("/api/audit-packs", auditPacksRouter);
+  app.use("/api/audit-share", auditShareRouter);
+
   // Weather Integration routes
   app.use("/api/weather", requireAuth, weatherRouter);
   

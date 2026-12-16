@@ -1282,6 +1282,42 @@ export const naitRecords = pgTable('nait_records', {
 });
 
 // NAIT Queue (Pending submissions)
+// 12-month audit pack, saved when built, and the expiring read-only links shared with auditors
+// (build guide C5, migration 0048). Only the SHA-256 of a link's token is stored.
+export const auditPacks = pgTable('audit_packs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  periodFrom: date('period_from').notNull(),
+  periodTo: date('period_to').notNull(),
+  pack: jsonb('pack').notNull(),
+  buildMs: integer('build_ms').notNull(),
+  builtBy: uuid('built_by').references(() => users.id),
+  builtAt: timestamp('built_at').defaultNow().notNull(),
+});
+
+export const auditLinks = pgTable('audit_links', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  packId: uuid('pack_id').references(() => auditPacks.id, { onDelete: 'cascade' }).notNull(),
+  tokenHash: varchar('token_hash', { length: 64 }).notNull(),
+  label: varchar('label', { length: 200 }).notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+  revokedAt: timestamp('revoked_at'),
+  revokedBy: uuid('revoked_by').references(() => users.id),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const auditLinkViews = pgTable('audit_link_views', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  linkId: uuid('link_id').references(() => auditLinks.id, { onDelete: 'cascade' }).notNull(),
+  viewedAt: timestamp('viewed_at').defaultNow().notNull(),
+  what: varchar('what', { length: 80 }).notNull(),
+  ip: varchar('ip', { length: 64 }),
+  userAgent: varchar('user_agent', { length: 300 }),
+});
+
 export const naitQueue = pgTable('nait_queue', {
   id: uuid('id').primaryKey().defaultRandom(),
   farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),

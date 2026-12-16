@@ -108,6 +108,8 @@ import ForgotPasswordPage from "@/pages/forgot-password-page";
 import ResetPasswordPage from "@/pages/reset-password-page";
 import { PrivacyPage, TermsPage } from "@/pages/legal-pages";
 import BillingPage from "@/pages/billing-page";
+// An auditor's read-only link to a farm's 12-month audit pack (no sign-in)
+import AuditSharePage from "@/pages/audit-share-page";
 import ActivityLogPage from "@/pages/activity-log-page";
 import { BillingBanner } from "@/components/billing-banner";
 
@@ -115,7 +117,7 @@ import { BillingBanner } from "@/components/billing-banner";
 function isPublicPath(location: string) {
   return location === "/login" || location.startsWith("/visitor-signin/") || location.startsWith("/app/mobile-scanner")
     || ["/signup", "/forgot-password", "/privacy", "/terms"].includes(location)
-    || location.startsWith("/join/") || location.startsWith("/reset-password/");
+    || location.startsWith("/join/") || location.startsWith("/reset-password/") || location.startsWith("/audit/");
 }
 
 function Router() {
@@ -133,6 +135,7 @@ function Router() {
         <Route path="/privacy" component={PrivacyPage} />
         <Route path="/terms" component={TermsPage} />
         <Route path="/visitor-signin/:code" component={VisitorPortalPage} />
+        <Route path="/audit/:token" component={AuditSharePage} />
         <Route path="/app/mobile-scanner" component={MobileScanner} />
         <Route component={NotFound} />
       </Switch>
