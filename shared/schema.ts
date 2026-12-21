@@ -3732,8 +3732,31 @@ export const contractors = pgTable('contractors', {
   rating: integer('rating'), // 1-5 star rating
   notes: text('notes'),
   isActive: boolean('is_active').default(true).notNull(),
+  // P1 (migration 0053): their Pulse sign-in, and the pre-qualification form they fill in from an
+  // emailed link (only the link's SHA-256 is kept)
+  userId: uuid('user_id').references(() => users.id),
+  prequalTokenHash: varchar('prequal_token_hash', { length: 64 }),
+  prequalLinkExpiresAt: timestamp('prequal_link_expires_at'),
+  prequalLinkSentAt: timestamp('prequal_link_sent_at'),
+  prequalSubmittedAt: timestamp('prequal_submitted_at'),
+  prequalAnswers: jsonb('prequal_answers').$type<Record<string, string>>().default(sql`'{}'::jsonb`).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// What the farm asks of each kind of contractor before pre-qualifying them (P1, migration 0053)
+export const contractorRequirements = pgTable('contractor_requirements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  serviceType: varchar('service_type', { length: 100 }), // empty: every kind of contractor
+  kind: varchar('kind', { length: 10 }).notNull(), // document | question
+  label: varchar('label', { length: 200 }).notNull(),
+  documentType: varchar('document_type', { length: 100 }),
+  hasExpiry: boolean('has_expiry').default(true).notNull(),
+  required: boolean('required').default(true).notNull(),
+  sort: integer('sort').default(0).notNull(),
+  archivedAt: timestamp('archived_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
 // Contractor Documents (Required documents for pre-qualification)
@@ -3749,8 +3772,41 @@ export const contractorDocuments = pgTable('contractor_documents', {
   verifiedBy: uuid('verified_by').references(() => users.id),
   verifiedAt: timestamp('verified_at'),
   notes: text('notes'),
+  requirementId: uuid('requirement_id').references(() => contractorRequirements.id), // migration 0053
+  fromContractor: boolean('from_contractor').default(false).notNull(),
+  remindersSent: jsonb('reminders_sent').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// Outside people with a fixed area of the farm's records until an end date (P2, migration 0053)
+export const farmGuestAccess = pgTable('farm_guest_access', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  kind: varchar('kind', { length: 20 }).notNull(), // vet | accountant | auditor | consultant | family
+  endsOn: date('ends_on').notNull(),
+  invitedBy: uuid('invited_by').references(() => users.id),
+  revokedAt: timestamp('revoked_at'),
+  revokedBy: uuid('revoked_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// A vet's authorisation of a medicine's treatment plan (P2, migration 0053)
+export const vetAuthorisations = pgTable('vet_authorisations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  productId: uuid('product_id').references(() => products.id).notNull(),
+  plan: text('plan').notNull(),
+  conditions: text('conditions'),
+  validUntil: date('valid_until').notNull(),
+  vetUserId: uuid('vet_user_id').references(() => users.id).notNull(),
+  vetName: varchar('vet_name', { length: 255 }).notNull(),
+  vetRegistration: varchar('vet_registration', { length: 40 }),
+  authorisedAt: timestamp('authorised_at').defaultNow().notNull(),
+  revokedAt: timestamp('revoked_at'),
+  revokedBy: uuid('revoked_by').references(() => users.id),
 });
 
 // Roster Entry Status Enum

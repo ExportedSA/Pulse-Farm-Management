@@ -11,8 +11,10 @@ import { farmOfKey, normaliseKey, uploadUrl } from '../services/fileStorage';
 // - Uploaded files need a signed-in member of the farm they belong to.
 
 const CONTRACTOR_READ = [/^\/farm-map\/?$/, /^\/farm-map\/paddocks\/[^/]+\/areas$/, /^\/applications(\/|$)/, /^\/dockets(\/|$)/,
-  /^\/catalogue(\/|$)/, /^\/restrictions(\/|$)/, /^\/farms(\/|$)/, /^\/notifications(\/|$)/, /^\/auth(\/|$)/, /^\/user(s)?\/me$/];
-const CONTRACTOR_WRITE = [/^\/applications\/[^/]+(\/|$)/, /^\/auth(\/|$)/, /^\/notifications(\/|$)/, /^\/farms\/[^/]+\/switch$/];
+  /^\/catalogue(\/|$)/, /^\/restrictions(\/|$)/, /^\/farms(\/|$)/, /^\/notifications(\/|$)/, /^\/auth(\/|$)/, /^\/user(s)?\/me$/,
+  /^\/contractor-form\//];
+const CONTRACTOR_WRITE = [/^\/applications\/[^/]+(\/|$)/, /^\/auth(\/|$)/, /^\/notifications(\/|$)/, /^\/farms\/[^/]+\/switch$/,
+  /^\/contractor-form\//];
 
 export async function contractorGuard(req: Request, res: Response, next: NextFunction) {
   const userId = getUserId(req);

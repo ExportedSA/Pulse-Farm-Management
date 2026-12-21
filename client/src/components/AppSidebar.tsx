@@ -3,6 +3,8 @@ import { Link, useLocation } from "wouter";
 import { useState, ComponentProps } from "react";
 import { useChatContext } from "@/contexts/ChatContext";
 import { useFarm } from "@/lib/farm-context";
+import { useGuestAccess } from "@/lib/guest-access";
+import { GUEST_HOME, guestMayOpen, type GuestKind } from "@shared/guest-access";
 import { Badge } from "@/components/ui/badge";
 import {
   Sidebar,
@@ -170,6 +172,7 @@ const menuItems = [
       { title: "Onboarding", url: "/app/setup" },
       { title: "Billing", url: "/app/billing" },
       { title: "Activity log", url: "/app/activity" },
+      { title: "Outside access", url: "/app/outside-access" },
       { title: "Settings", url: "/app/settings" },
       { title: "Multi-Farm", url: "/app/multi-farm" },
     ],
@@ -179,6 +182,20 @@ const menuItems = [
   { title: "Chat", url: "/app/chat", icon: MessageSquare },
 ];
 
+type MenuItem = (typeof menuItems)[number];
+
+function guestMenu(kind: GuestKind, active: boolean): MenuItem[] {
+  const home = { title: "My access", url: GUEST_HOME, icon: Shield } as MenuItem;
+  if (!active) return [home];
+  return [home, ...menuItems.flatMap((item: MenuItem): MenuItem[] => {
+    if (item.subItems) {
+      const subItems = item.subItems.filter(s => guestMayOpen(kind, s.url) && s.url !== "/app/outside-access");
+      return subItems.length ? [{ ...item, subItems } as MenuItem] : [];
+    }
+    return (item.url !== "/app" || kind === "family") && guestMayOpen(kind, item.url) ? [item] : [];
+  })];
+}
+
 export function AppSidebar({ ...props }: AppSidebarProps) {
   const [location] = useLocation();
   const [openMenus, setOpenMenus] = useState<string[]>([]);
@@ -186,7 +203,10 @@ export function AppSidebar({ ...props }: AppSidebarProps) {
   const { getTotalUnreadCount } = useChatContext();
   // Contractors work only on the jobs shared with them, on the farm map
   const { currentFarm } = useFarm();
-  const items = currentFarm?.role === "contractor" ? menuItems.filter(i => i.url === "/app/farm-map") : menuItems;
+  // Outside people (P2) see their own page and the pages of their area
+  const guest = useGuestAccess();
+  const items = currentFarm?.role === "contractor" ? menuItems.filter(i => i.url === "/app/farm-map")
+    : guest?.guest && guest.kind ? guestMenu(guest.kind, !!guest.active) : menuItems;
 
   const handleMenuClick = () => {
     setOpen(false);
@@ -268,18 +288,20 @@ export function AppSidebar({ ...props }: AppSidebarProps) {
                   );
                 }
 
+                const active = location === item.url || (item.url !== "/app" && location.startsWith(item.url!));
                 return (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton
                       asChild
-                      isActive={location === item.url || (item.url !== "/app" && location.startsWith(item.url!))}
+                      isActive={active}
                       data-testid={`link-sidebar-${item.title.toLowerCase().replace(/ /g, '-')}`}
                       onClick={handleMenuClick}
                       className="hover:bg-[#f0ebe4] data-[active=true]:bg-[#1a3a2f] data-[active=true]:text-white"
                     >
                       <Link href={item.url!}>
-                        <item.icon className="w-5 h-5" style={{ color: colors.textMuted }} strokeWidth={1.5} />
-                        <span className="text-sm font-medium" style={{ color: colors.text }}>{item.title}</span>
+                        {/* White on the dark highlight when it's the open page */}
+                        <item.icon className="w-5 h-5" style={{ color: active ? '#fff' : colors.textMuted }} strokeWidth={1.5} />
+                        <span className="text-sm font-medium" style={{ color: active ? '#fff' : colors.text }}>{item.title}</span>
                         {item.title === "Chat" && getTotalUnreadCount() > 0 && (
                           <Badge className="text-xs px-1.5 py-0.5 min-w-[20px] text-center ml-auto" style={{ backgroundColor: '#c9a227', color: '#fff' }}>
                             {getTotalUnreadCount() > 99 ? '99+' : getTotalUnreadCount()}

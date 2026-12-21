@@ -12,6 +12,7 @@ const ALLOWED = [
   /^\/farms\/[^/]+\/switch$/,
   /^\/visitor\/(signin|signout|checkin)\//,
   /^\/safety\/(sos|lone-worker|location|alerts|broadcast|visitors)(\/|$)/,
+  /^\/contractor-form\//,
 ];
 
 /**

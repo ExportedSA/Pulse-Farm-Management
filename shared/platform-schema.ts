@@ -16,6 +16,9 @@ export const farmInvitations = pgTable('farm_invitations', {
   acceptedAt: timestamp('accepted_at'),
   acceptedBy: uuid('accepted_by').references(() => users.id),
   revokedAt: timestamp('revoked_at'),
+  // An outside person's invite (P2, migration 0053): their area and the day it stops working
+  guestKind: varchar('guest_kind', { length: 20 }),
+  accessEndsOn: date('access_ends_on'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

@@ -4,6 +4,7 @@ import { runJobReminders } from './domain/job-reminders';
 import { runNaitReminders } from './domain/nait';
 import { runSafetyChecks } from './domain/safety-live';
 import { runSignOutReminders } from './domain/check-in';
+import { runContractorExpiryReminders } from './domain/contractor-prequal';
 import { syncCowCounts } from './domain/billing';
 import { systemDb, withFarmDb } from './db';
 import { farms } from '@shared/schema';
@@ -201,6 +202,8 @@ export function initializeScheduler(): void {
   setInterval(() => {
     runSafetyChecks().catch(error => logger.error({ error }, 'Safety checks failed'));
     runSignOutReminders().catch(error => logger.error({ error }, 'Sign-out reminders failed'));
+    // Contractors' documents about to expire: at most hourly, each reminder once (P1)
+    runContractorExpiryReminders().catch(error => logger.error({ error }, 'Contractor expiry reminders failed'));
   }, 60 * 1000);
 
   // Billing: send each subscribed farm's cow count to Stripe daily (does nothing without Stripe)

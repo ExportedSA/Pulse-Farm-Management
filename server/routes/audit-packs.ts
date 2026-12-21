@@ -5,6 +5,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { requireFarm, getFarmId, getUserId } from '../middleware/auth';
 import { getFarmRole } from '../domain/farms';
+import { guestOf } from '../domain/guest-access';
 import { withFarmDb } from '../db';
 import logger from '../config/logger';
 import { toCsv, type TwelveMonthPack } from '../domain/compliance-pack';
@@ -52,19 +53,27 @@ async function sendFile(res: Response, pack: TwelveMonthPack, kind: string, sect
 
 export const auditPacksRouter = Router();
 auditPacksRouter.use(requireFarm);
-// Owners and managers only: a pack holds the whole farm's records
+// Owners and managers only: a pack holds the whole farm's records. An auditor (or family member)
+// the owner has given access to (P2) can open and download the packs, nothing more.
 auditPacksRouter.use(async (req, res, next) => {
   try {
     const role = await getFarmRole(getUserId(req)!, getFarmId(req)!);
-    if (role !== 'owner' && role !== 'manager') return res.status(403).json({ error: 'Only owners and managers can see audit packs' });
-    next();
+    if (role === 'owner' || role === 'manager') return next();
+    const guest = req.method === 'GET' && !req.path.startsWith('/links/') ? await guestOf(getFarmId(req)!, getUserId(req)!) : undefined;
+    if (guest?.active && (guest.kind === 'auditor' || guest.kind === 'family')) {
+      res.locals.guestReader = true;
+      return next();
+    }
+    return res.status(403).json({ error: 'Only owners and managers can see audit packs' });
   } catch (error) {
     next(error);
   }
 });
 
 auditPacksRouter.get('/', route(async (req, res) => {
-  res.json({ packs: await listPacks(getFarmId(req)!), maxLinkDays: MAX_LINK_DAYS, maxPackDays: MAX_PACK_DAYS });
+  const packs = await listPacks(getFarmId(req)!);
+  // The owner's shared links are not a guest's business
+  res.json({ packs: res.locals.guestReader ? packs.map((p: any) => ({ ...p, links: [] })) : packs, maxLinkDays: MAX_LINK_DAYS, maxPackDays: MAX_PACK_DAYS });
 }, 'Failed to load audit packs'));
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Give dates as YYYY-MM-DD')

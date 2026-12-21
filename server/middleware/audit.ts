@@ -17,7 +17,7 @@ const ACTION: Record<string, AuditAction> = { POST: 'create', PUT: 'update', PAT
 // Not changes to a farm's data: signing in, payment webhooks, sign-in at the gate, switching farm,
 // the log itself, and the server-wide demo switch
 const SKIP = [
-  /^\/auth(\/|$)/, /^\/billing\/webhook$/, /^\/visitor\/(qr|signin|signout)\//, /^\/health/,
+  /^\/auth(\/|$)/, /^\/billing\/webhook$/, /^\/visitor\/(qr|signin|signout)\//, /^\/contractor-form\//, /^\/health/,
   /^\/farms\/[^/]+\/switch$/, /^\/audit(\/|$)/, /^\/hardware\/demo-mode$/,
 ];
 

@@ -12,6 +12,7 @@ import { farms, farmMembers, users } from '@shared/schema';
 import { farmInvitations, passwordResetTokens, type FarmInvitation } from '@shared/platform-schema';
 import { emailService } from '../services/email-service';
 import type { FarmRole } from './farms';
+import { GUEST_KIND_INFO, type GuestKind } from '@shared/guest-access';
 
 export const INVITE_DAYS = 7;
 export const RESET_MINUTES = 60;
@@ -49,7 +50,7 @@ const ROLE_WORDS: Record<FarmRole, string> = {
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
-function emailHtml(heading: string, paragraphs: string[], button: { label: string; url: string }, footer: string) {
+export function emailHtml(heading: string, paragraphs: string[], button: { label: string; url: string }, footer: string) {
   return `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;line-height:1.6;color:#333">
 <div style="max-width:600px;margin:0 auto;padding:20px">
 <div style="background:#1e3932;color:#fff;padding:16px 20px"><strong>Pulse</strong></div>
@@ -63,11 +64,14 @@ ${paragraphs.map(p => `<p>${escapeHtml(p)}</p>`).join('\n')}
 </div></body></html>`;
 }
 
-export async function sendInviteEmail(invite: { email: string; role: FarmRole }, token: string, farmName: string, inviterName: string | undefined) {
+export async function sendInviteEmail(invite: { email: string; role: FarmRole; guest?: { kind: GuestKind; endsOn: string } },
+  token: string, farmName: string, inviterName: string | undefined) {
   const url = `${appUrl()}/join/${token}`;
   const who = inviterName ? `${inviterName} has invited you` : 'You have been invited';
   const lines = [
-    `${who} to join ${farmName} on Pulse as ${ROLE_WORDS[invite.role] ?? invite.role}.`,
+    invite.guest
+      ? `${who} to see ${farmName}'s records on Pulse as its ${GUEST_KIND_INFO[invite.guest.kind].label.toLowerCase()}: ${GUEST_KIND_INFO[invite.guest.kind].area.replace(/\.$/, '')}. Your access ends on ${invite.guest.endsOn}, and everything you open is recorded in the farm's activity log.`
+      : `${who} to join ${farmName} on Pulse as ${ROLE_WORDS[invite.role] ?? invite.role}.`,
     `The link works for ${INVITE_DAYS} days. If you don't have a Pulse sign-in yet, you'll set a password when you join.`,
   ];
   const footer = "If you weren't expecting this, you can ignore this email.";
@@ -114,7 +118,8 @@ export class InviteError extends Error {
  * Invite someone by email, or renew their open invite (new link, new expiry, the new role).
  * Returns the invite and whether the email went.
  */
-export async function createInvite(farmId: string, inviter: { userId: string; name?: string }, emailIn: string, role: FarmRole) {
+export async function createInvite(farmId: string, inviter: { userId: string; name?: string }, emailIn: string, role: FarmRole,
+  guest?: { kind: GuestKind; endsOn: string }) {
   const email = normaliseEmail(emailIn);
   const existing = await findUserByEmail(email);
   if (existing) {
@@ -126,15 +131,17 @@ export async function createInvite(farmId: string, inviter: { userId: string; na
   const expiresAt = new Date(Date.now() + INVITE_DAYS * 86_400_000);
   const invite = await withFarmDb(farmId, async () => {
     const [renewed] = await db.update(farmInvitations)
-      .set({ role, tokenHash: hash, expiresAt, lastSentAt: new Date(), invitedBy: inviter.userId })
+      .set({ role, tokenHash: hash, expiresAt, lastSentAt: new Date(), invitedBy: inviter.userId,
+        guestKind: guest?.kind ?? null, accessEndsOn: guest?.endsOn ?? null })
       .where(and(openInvite(farmId), eq(farmInvitations.email, email))).returning();
     if (renewed) return renewed;
     const [created] = await db.insert(farmInvitations)
-      .values({ farmId, email, role, tokenHash: hash, expiresAt, invitedBy: inviter.userId }).returning();
+      .values({ farmId, email, role, tokenHash: hash, expiresAt, invitedBy: inviter.userId,
+        guestKind: guest?.kind ?? null, accessEndsOn: guest?.endsOn ?? null }).returning();
     return created;
   });
   const [farm] = await db.select({ name: farms.name }).from(farms).where(eq(farms.id, farmId));
-  const sent = await sendInviteEmail({ email, role }, token, farm?.name ?? 'a farm', inviter.name);
+  const sent = await sendInviteEmail({ email, role, guest }, token, farm?.name ?? 'a farm', inviter.name);
   return { invite: view(invite), emailSent: sent.success, emailError: sent.error };
 }
 
@@ -184,6 +191,16 @@ export async function acceptInvite(token: string, userId: string) {
     if (!invite) throw new InviteError(410, 'This invite is no longer open. Ask the farm for a new one.');
     await tx.insert(farmMembers).values({ farmId: invite.farmId, userId, role: invite.role })
       .onConflictDoUpdate({ target: [farmMembers.farmId, farmMembers.userId], set: { role: invite.role, isActive: true, updatedAt: new Date() } });
+    // An outside person (P2) gets their area and end date; anyone else is a full member, not a guest
+    if (invite.guestKind && invite.accessEndsOn) {
+      await tx.execute(sql`
+        INSERT INTO farm_guest_access (farm_id, user_id, kind, ends_on, invited_by)
+        VALUES (${invite.farmId}, ${userId}, ${invite.guestKind}, ${invite.accessEndsOn}::date, ${invite.invitedBy})
+        ON CONFLICT (farm_id, user_id) DO UPDATE SET kind = EXCLUDED.kind, ends_on = EXCLUDED.ends_on,
+          invited_by = EXCLUDED.invited_by, revoked_at = NULL, revoked_by = NULL, updated_at = now()`);
+    } else {
+      await tx.execute(sql`DELETE FROM farm_guest_access WHERE farm_id = ${invite.farmId} AND user_id = ${userId}`);
+    }
     return invite;
   });
 }

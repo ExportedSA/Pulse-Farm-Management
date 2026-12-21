@@ -10,6 +10,7 @@ import { jobs, jobAssignments, users, pastures, farms, type Job } from "@shared/
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { uploadMultiplePhotos } from "../middleware/upload";
 import { saveUpload } from "../services/fileStorage";
+import { assertContractorsMayWork } from "../domain/contractor-prequal";
 import { getFarmId, getUserId, requireFarm } from "../middleware/auth";
 import { getFarmRole, listFarmUserIds, type FarmRole } from "../domain/farms";
 import { createRecord } from "../domain/records";
@@ -343,6 +344,8 @@ router.post("/", uploadMultiplePhotos, async (req, res) => {
     if (!isManager(role) && assignees.some(id => id !== userId)) {
       throw new Forbidden("Only owners and managers can give jobs to other people");
     }
+    // Contractors must be pre-qualified with current documents (P1)
+    await assertContractorsMayWork(farmId, assignees);
     // Made from an asset or machine: pinned at it, in its paddock, and named after it unless the
     // form says otherwise
     const target = data.mapFeatureId || data.equipmentId
@@ -449,6 +452,12 @@ async function updateJob(req: Request, body: unknown): Promise<any> {
     updates.photoUrls = [...(existingPhotos ?? job.photoUrls), ...newPhotos];
   }
 
+  // Contractors newly given the job must be pre-qualified with current documents (P1)
+  if (assignedTo !== undefined) {
+    const current = (await db.select({ userId: jobAssignments.userId }).from(jobAssignments).where(eq(jobAssignments.jobId, job.id)))
+      .map(a => a.userId);
+    await assertContractorsMayWork(farmId, (await validAssignees(farmId, assignedTo)).filter(id => !current.includes(id)));
+  }
   const [updated] = await db.update(jobs).set(updates).where(eq(jobs.id, job.id)).returning();
   if (assignedTo !== undefined) {
     const added = await setAssignees(job.id, await validAssignees(farmId, assignedTo));

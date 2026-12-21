@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AuthShell, postJson } from "@/components/auth-shell";
+import { GUEST_KIND_INFO, type GuestKind } from "@shared/guest-access";
 
 // /join/:token - Someone opens the link from their invite email. New to Pulse: they give their
 // name and choose a password. Already on Pulse: they confirm with their password. Either way
@@ -18,6 +19,8 @@ interface InviteInfo {
   role: string;
   hasAccount: boolean;
   signedInAsInvitee: boolean;
+  guestKind?: GuestKind | null;   // an outside person's area and end date (P2)
+  accessEndsOn?: string | null;
 }
 
 const ROLE_WORDS: Record<string, string> = { owner: "an owner", manager: "a manager", worker: "a worker", viewer: "a viewer", contractor: "a contractor" };
@@ -68,7 +71,9 @@ export default function JoinPage({ params }: { params: { token: string } }) {
   return (
     <AuthShell
       title={`Join ${invite.farmName}`}
-      description={`${invite.inviterName ? `${invite.inviterName} invited you` : "You've been invited"} to join as ${ROLE_WORDS[invite.role] ?? invite.role}.`}
+      description={invite.guestKind && GUEST_KIND_INFO[invite.guestKind]
+        ? `${invite.inviterName ? `${invite.inviterName} invited you` : "You've been invited"} as the farm's ${GUEST_KIND_INFO[invite.guestKind].label.toLowerCase()}. You'll see: ${GUEST_KIND_INFO[invite.guestKind].area} Your access ends on ${invite.accessEndsOn}, and the farm can see everything you open.`
+        : `${invite.inviterName ? `${invite.inviterName} invited you` : "You've been invited"} to join as ${ROLE_WORDS[invite.role] ?? invite.role}.`}
     >
       {failure && <Alert variant="destructive" className="mb-4"><AlertCircle className="h-4 w-4" /><AlertDescription>{failure}</AlertDescription></Alert>}
       <form className="space-y-4" onSubmit={join}>

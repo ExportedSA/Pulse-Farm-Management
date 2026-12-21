@@ -22,6 +22,9 @@ import chatRouter from "./routes/chat";
 import complianceRouter from "./routes/compliance";
 import safetyRouter from "./routes/safety";
 import checkInRouter from "./routes/check-in";
+import { contractorFormRouter } from "./routes/contractor-form";
+import { guestAccessRouter, vetAuthorisationsRouter } from "./routes/guest-access";
+import { guestGuard } from "./middleware/guest-access";
 import jobsRouter from "./routes/jobs";
 import visitorRouter from "./visitor-routes";
 import { auditPacksRouter, auditShareRouter } from "./routes/audit-packs";
@@ -102,7 +105,8 @@ import {
 
 // API paths open without signing in: signing in, health checks, a visitor signing in at the farm
 // gate by QR code, and an auditor opening a shared audit pack (read-only, logged; routes/audit-packs.ts)
-const PUBLIC_API = [/^\/auth(\/|$)/, /^\/health(\/db)?$/, /^\/visitor\/(qr|signin|signout|checkin)\//, /^\/billing\/webhook$/, /^\/audit-share\//];
+const PUBLIC_API = [/^\/auth(\/|$)/, /^\/health(\/db)?$/, /^\/visitor\/(qr|signin|signout|checkin)\//, /^\/billing\/webhook$/, /^\/audit-share\//,
+  /^\/contractor-form\//];
 
 // The farm a request works in: the one in the user's token, while they're still an active
 // member of it. Checked at most once a minute per user and farm.
@@ -165,6 +169,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // the user's farm (row-level security), so no route can read or change another farm's rows
   app.use("/api", (req, res, next) => PUBLIC_API.some(p => p.test(req.path)) ? next() : requireAuth(req as any, res, next));
   app.use("/api", farmDbContext(memberFarm));
+  // Outside people (vet, accountant...) reach only their area until their end date; every view is logged (P2)
+  app.use("/api", guestGuard);
   // A farm whose trial or subscription has ended is read-only (billing)
   app.use("/api", readOnlyWhenLapsed);
   // Every successful change to a farm's data is recorded in its activity log (middleware/audit.ts)
@@ -285,6 +291,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Public visitor routes (no authentication required)
   // Visitor and contractor check-in (build guide S4): public, limited to the farm of the code
   app.use("/api/visitor/checkin", checkInRouter);
+  // A contractor filling in their pre-qualification from the emailed link (no sign-in; P1)
+  app.use("/api/contractor-form", contractorFormRouter);
   app.use("/api/visitor", visitorRouter);
   
   // Vehicle Registry routes
@@ -315,6 +323,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Staff & Contractor Management routes
   app.use("/api/staff", requireAuth, staffRouter);
   app.use("/api/contractors", requireAuth, contractorsRouter);
+  app.use("/api/guest-access", guestAccessRouter);
+  app.use("/api/vet-authorisations", vetAuthorisationsRouter);
   app.use("/api/roster", requireAuth, rosterRouter);
   
   // Health & Safety routes

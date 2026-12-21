@@ -4,6 +4,7 @@ import { MapError, isoUtc, rowsOf } from './farm-map';
 import { getPlan } from './emergency';
 import { listFarmUserIds } from './farms';
 import { notifyUsers } from './notifications';
+import { eligibility } from './contractor-prequal';
 import { sendSmsNotification } from '../services/notifications';
 import logger from '../config/logger';
 
@@ -11,8 +12,8 @@ import logger from '../config/logger';
 // or by their phone's location inside the farm boundary. They say where they're going, see the
 // hazards near there on the map and acknowledge them, read the farm's induction on a first visit,
 // see the emergency plan, and are on the farm's live list of who's on site until they sign out.
-// Pre-qualified contractors (P1) check in the same way. The biosecurity declaration is the one the
-// sign-in already had.
+// Pre-qualified contractors (P1) check in the same way (any other contractor is turned away).
+// The biosecurity declaration is the one the sign-in already had.
 
 // Hazards drawn within this distance of the paddock someone is going to are shown as near it
 export const NEAR_M = 500;
@@ -200,8 +201,23 @@ export async function checkIn(site: Site, input: CheckInInput) {
       FROM contractors WHERE farm_id = ${farmId} AND is_active AND lower(trim(company_name)) = lower(trim(${input.company}))
       ORDER BY (pre_qualification_status = 'approved') DESC, created_at LIMIT 1`)) as any[];
   }
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Pacific/Auckland' }).format(new Date());
-  const prequalified = !!contractor && contractor.status === 'approved' && (!contractor.expiry || String(contractor.expiry).slice(0, 10) >= today);
+  // Only an approved contractor whose documents are all current can check in; the farm is told
+  // when one is turned away, since they're at the gate
+  if (input.contractor) {
+    const reasons = contractor
+      ? (await eligibility(farmId, contractor.id)).reasons
+      : [`${input.company!.trim()} is not on this farm's contractor list`];
+    if (reasons.length) {
+      const managers = await listFarmUserIds(farmId, ['owner', 'manager']);
+      await notifyUsers(managers, {
+        farmId, type: 'visitor_check_in', title: 'Contractor could not check in',
+        message: `${input.name} (${input.company!.trim()}) tried to check in as a contractor: ${reasons.join('; ')}.`,
+        link: '/app/operations/contractors', priority: 'high', metadata: { contractorId: contractor?.id ?? null },
+      }).catch(error => logger.error({ err: error }, 'Failed to tell managers about a refused check-in'));
+      throw new MapError(`You can't check in as a contractor here yet: ${reasons.join('; ')}. Contact the farm.`, 403);
+    }
+  }
+  const prequalified = !!contractor;
 
   const signIn = await db.transaction(async tx => {
     let visitorId = await findVisitor(farmId, input.phone, input.email);
@@ -233,17 +249,12 @@ export async function checkIn(site: Site, input: CheckInInput) {
     return row;
   });
 
-  // Tell the owners and managers someone's on site (and when a contractor isn't pre-qualified)
+  // Tell the owners and managers someone's on site
   const managers = await listFarmUserIds(farmId, ['owner', 'manager']);
   const who = `${input.name}${input.company ? ` (${input.company})` : ''}`;
-  const warn = input.contractor && !prequalified;
   await notifyUsers(managers, {
-    farmId, type: 'visitor_check_in',
-    title: warn ? 'Contractor on site who is not pre-qualified' : 'Checked in on site',
-    message: warn
-      ? `${who} checked in as a contractor but ${contractor ? `their pre-qualification is ${contractor.status === 'approved' ? 'expired' : contractor.status}` : 'is not on the contractor list'}.`
-      : `${who} checked in: ${input.purpose}.`,
-    link: '/app/on-site', priority: warn ? 'high' : 'low', metadata: { signInId: signIn.id },
+    farmId, type: 'visitor_check_in', title: 'Checked in on site', message: `${who} checked in: ${input.purpose}.`,
+    link: '/app/on-site', priority: 'low', metadata: { signInId: signIn.id },
   }).catch(error => logger.error({ err: error }, 'Failed to tell managers about a check-in'));
 
   return {

@@ -115,15 +115,28 @@ import { PrivacyPage, TermsPage } from "@/pages/legal-pages";
 import BillingPage from "@/pages/billing-page";
 // An auditor's read-only link to a farm's 12-month audit pack (no sign-in)
 import AuditSharePage from "@/pages/audit-share-page";
+// A contractor's own pre-qualification form, from the emailed link (no sign-in; P1)
+import ContractorFormPage from "@/pages/contractor-form-page";
 import ActivityLogPage from "@/pages/activity-log-page";
+// Outside people (vet, accountant, auditor, consultant, family): the owner's page and their own (P2)
+import OutsideAccessPage from "@/pages/outside-access-page";
+import MyAccessPage from "@/pages/my-access-page";
+import { GuestRedirect, useGuestAccess } from "@/lib/guest-access";
 import { BillingBanner } from "@/components/billing-banner";
+
+// Outside people can't save records, so they get no "+ Record" button
+function RecordFabForMembers() {
+  const guest = useGuestAccess();
+  return guest?.guest ? null : <RecordFab />;
+}
 
 // Screens shown on their own, without the app's menu: before signing in, and the legal pages
 function isPublicPath(location: string) {
   return location === "/login" || location.startsWith("/visitor-signin/") || location === "/check-in" || location.startsWith("/visitor-checked-in/")
     || location.startsWith("/app/mobile-scanner")
     || ["/signup", "/forgot-password", "/privacy", "/terms"].includes(location)
-    || location.startsWith("/join/") || location.startsWith("/reset-password/") || location.startsWith("/audit/");
+    || location.startsWith("/join/") || location.startsWith("/reset-password/") || location.startsWith("/audit/")
+    || location.startsWith("/contractor-form/");
 }
 
 function Router() {
@@ -144,6 +157,7 @@ function Router() {
         <Route path="/check-in" component={CheckInPage} />
         <Route path="/visitor-checked-in/:id" component={CheckedInPage} />
         <Route path="/audit/:token" component={AuditSharePage} />
+        <Route path="/contractor-form/:token" component={ContractorFormPage} />
         <Route path="/app/mobile-scanner" component={MobileScanner} />
         <Route component={NotFound} />
       </Switch>
@@ -152,6 +166,7 @@ function Router() {
 
   return (
     <RequireAuth>
+      <GuestRedirect />
       <ScreenErrorBoundary key={location}>
       <Switch>
         <Route path="/" component={DashboardOverview} />
@@ -242,6 +257,8 @@ function Router() {
         <Route path="/app/setup" component={OnboardingWizard} />
         <Route path="/app/billing" component={BillingPage} />
         <Route path="/app/activity" component={ActivityLogPage} />
+        <Route path="/app/outside-access" component={OutsideAccessPage} />
+        <Route path="/app/my-access" component={MyAccessPage} />
         <Route component={NotFound} />
       </Switch>
       </ScreenErrorBoundary>
@@ -484,7 +501,7 @@ function AppShell() {
         </div>
       </SidebarProvider>
       <GlobalSearch />
-      <RecordFab />
+      <RecordFabForMembers />
       <KeyboardShortcuts />
       <LocationSharer />
       {/* Sit above the floating Record button */}
