@@ -1,7 +1,7 @@
 // Pulse's assistant (build guide X3): a voice note (the phone's own dictation) or chat message becomes
 // draft records that a person checks and confirms before anything is saved; questions are answered from
 // the farm's own records, with links to them. Off until the privacy wording is in and the owner opts in.
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -130,6 +130,11 @@ export default function AssistantPage() {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState<AskResult | null>(null);
   const [busy, setBusy] = useState<"" | "draft" | "save" | "ask" | "settings">("");
+  // Everyone sees the privacy notice open until they've read it once (per notice version, on this device)
+  const noticeKey = status?.notice ? `pulse.ai-notice-seen.${status.notice.version}` : "";
+  const [seenNotice, setSeenNotice] = useState(false);
+  useEffect(() => { if (noticeKey) setSeenNotice(localStorage.getItem(noticeKey) === "1"); }, [noticeKey]);
+  const markNoticeSeen = () => { if (noticeKey) { localStorage.setItem(noticeKey, "1"); setSeenNotice(true); } };
 
   async function run<T>(which: typeof busy, work: () => Promise<T>, then: (r: T) => void) {
     setBusy(which);
@@ -162,6 +167,24 @@ export default function AssistantPage() {
                   I've read this. Turn the assistant on
                 </Button>
               </>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {status.enabled && status.notice && (
+        <Card>
+          <CardContent className="space-y-2 pt-6 text-sm">
+            <details open={!seenNotice} onToggle={e => { if (!(e.currentTarget as HTMLDetailsElement).open) markNoticeSeen(); }}>
+              <summary className="cursor-pointer font-medium">How Ask Pulse handles your information</summary>
+              <div className="mt-2 whitespace-pre-wrap rounded border bg-muted/40 p-3">{status.notice.text}</div>
+            </details>
+            {isOwner && (
+              <Button size="sm" variant="outline" disabled={busy === "settings"}
+                onClick={() => run("settings", () => api("/api/assistant/settings", { method: "PUT", json: { enabled: false } }),
+                  () => { toast.success("The assistant is off. Nothing more is sent to Anthropic."); qc.invalidateQueries({ queryKey: KEY }); })}>
+                Turn the assistant off
+              </Button>
             )}
           </CardContent>
         </Card>

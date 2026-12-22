@@ -71,10 +71,10 @@ export async function buildReport(farmId: string, weekStartsOn: string): Promise
 
   const milk = await safely('Milk', { days: 0, litres: null, fat: null, protein: null, scc: null } as WeeklyReport['milk'], async () => {
     const [m] = rowsOf(await db.execute(sql`
-      SELECT count(DISTINCT date)::int AS days, sum(total_volume) AS litres, avg(average_fat) AS fat,
+      SELECT count(DISTINCT date)::int AS days, sum(total_volume) AS litres, sum(milk_solids_kg) AS ms, avg(average_fat) AS fat,
              avg(average_protein) AS protein, avg(average_somatic_cell_count) AS scc
       FROM milk_records WHERE farm_id = ${farmId} AND date BETWEEN ${from}::date AND ${to}::date`)) as any[];
-    return { days: Number(m?.days ?? 0), litres: num(m?.litres), fat: num(m?.fat), protein: num(m?.protein), scc: num(m?.scc) };
+    return { days: Number(m?.days ?? 0), litres: num(m?.litres), fat: num(m?.fat), protein: num(m?.protein), scc: num(m?.scc), milkSolidsKg: num(m?.ms) };
   });
 
   const stock = await safely('Stock', { head: 0, byClass: [], arrived: 0, left: 0 } as WeeklyReport['stock'], async () => {

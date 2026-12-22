@@ -159,7 +159,8 @@ export function FarmMapCanvas(props: Props) {
     let onMove: (() => void) | null = null;
     const add = (url: string, attribution: string) => {
       if (cancelled) return;
-      baseRef.current = L.tileLayer(url, { attribution, maxZoom: 21, maxNativeZoom: def.maxNativeZoom }).addTo(map);
+      // LINZ tiles load with CORS so the copies kept for offline use (R1) are readable, not opaque
+      baseRef.current = L.tileLayer(url, { attribution, maxZoom: 21, maxNativeZoom: def.maxNativeZoom, crossOrigin: def.key === "linz" ? "anonymous" : undefined }).addTo(map);
       baseRef.current.bringToBack();
     };
     if (def.key === "google") {

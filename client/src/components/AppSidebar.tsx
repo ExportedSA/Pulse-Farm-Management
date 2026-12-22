@@ -50,6 +50,7 @@ const menuItems = [
       { title: "Keep and cull", url: "/app/cow-ranking" },
       { title: "Stock Reconciliation", url: "/app/stock-reconciliation" },
       { title: "Import CSV", url: "/app/import" },
+      { title: "Partner files & Xero", url: "/app/partners" },
     ],
   },
   

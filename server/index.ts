@@ -18,6 +18,9 @@ declare module 'http' {
     rawBody: unknown
   }
 }
+// Partner export files and spreading files can be large (thousands of rows or shapes); the
+// default 100 KB stays for everything else. A body parsed here is skipped by the parser below.
+app.use(['/api/partner-imports', '/api/spreading-proofs'], express.json({ limit: '20mb' }));
 app.use(express.json({
   verify: (req, _res, buf) => {
     req.rawBody = buf;

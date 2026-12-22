@@ -7,6 +7,12 @@ const DATA_CACHE = 'pulse-data-v2.0.0';
 // the same name, so a kept copy is never out of date; the oldest are let go past ASSET_LIMIT.
 const ASSET_CACHE = 'pulse-assets-v1';
 const ASSET_LIMIT = 300;
+// Farm map photos kept on the phone so the map opens with no signal (build guide R1). Only LINZ
+// aerial tiles: LINZ Basemaps are CC BY 4.0, so keeping copies is allowed as long as the credit
+// shows. Google's terms forbid storing its tiles and Esri's weren't checked, so neither is kept.
+// The page fills this cache from the map's "Keep for offline" button; tiles seen online go in too.
+const MAP_TILE_CACHE = 'pulse-map-tiles-v1';
+const MAP_TILE_HOST = 'basemaps.linz.govt.nz';
 
 // Files to cache for offline functionality
 const STATIC_FILES = [
@@ -32,6 +38,9 @@ const CACHEABLE_PATTERNS = [
   /^\/api\/integrations\/fonterra/,
   /^\/api\/benchmarking/,
   /^\/api\/groups/,
+  // The farm map: paddocks, hazards, assets, layers (R1: the map opens offline after one visit)
+  /^\/api\/farm-map(\/|$|\?)/,
+  /^\/api\/farms(\/|$|\?)/,
 ];
 
 // API endpoints that support offline queuing for writes
@@ -65,7 +74,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
-          if (cacheName !== STATIC_CACHE && cacheName !== DATA_CACHE && cacheName !== ASSET_CACHE) {
+          if (cacheName !== STATIC_CACHE && cacheName !== DATA_CACHE && cacheName !== ASSET_CACHE && cacheName !== MAP_TILE_CACHE) {
             console.log('Service Worker: Deleting old cache', cacheName);
             return caches.delete(cacheName);
           }
@@ -85,6 +94,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   
+  // LINZ aerial map tiles: the kept copy first, so the map works with no signal
+  if (url.hostname === MAP_TILE_HOST && url.pathname.startsWith('/v1/tiles/')) {
+    event.respondWith(handleMapTile(request));
+    return;
+  }
+
   // Uploaded files are private and never cached here. With a storage bucket, /uploads/<file> answers
   // with a redirect to a short-lived signed link on the bucket's own address; fetching that from this
   // worker is blocked by the site's security policy, so pictures and voice notes would not load.
@@ -106,6 +121,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Records: the server first, the kept copy with no signal. This has to come before the static
+  // files below, which would otherwise catch every same-site request and never keep any records.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
+    event.respondWith(handleApiRequest(request));
+    return;
+  }
+
   // Handle static files
   if (url.origin === self.location.origin) {
     event.respondWith(
@@ -117,11 +139,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   
-  // Handle API requests
-  if (url.pathname.startsWith('/api/')) {
-    event.respondWith(handleApiRequest(request));
-    return;
-  }
 });
 
 // Pages: network first. Every page of the app is the same shell (index.html), so the latest one is
@@ -151,6 +168,18 @@ async function handleAssetRequest(request) {
     // Oldest first: let go of earlier builds' files
     for (const key of keys.slice(0, Math.max(0, keys.length - ASSET_LIMIT))) await cache.delete(key);
   }
+  return response;
+}
+
+// A tile is the same picture for as long as LINZ serves that survey, so a kept copy is used as is.
+// It's fetched with CORS (LINZ allows it) so the cache holds a readable copy, not an opaque one,
+// which browsers count as far larger against the phone's storage.
+async function handleMapTile(request) {
+  const cache = await caches.open(MAP_TILE_CACHE);
+  const kept = await cache.match(request.url);
+  if (kept) return kept;
+  const response = await fetch(request.url, { mode: 'cors', credentials: 'omit' });
+  if (response.ok) await cache.put(request.url, response.clone());
   return response;
 }
 
@@ -253,6 +282,11 @@ self.addEventListener('message', (event) => {
     self.skipWaiting();
   }
   
+  // Signing out: drop the farm's kept records from this phone (map photos are public, so they stay)
+  if (event.data && event.data.type === 'CLEAR_DATA') {
+    event.waitUntil(caches.delete(DATA_CACHE));
+  }
+
   if (event.data && event.data.type === 'CACHE_DATA') {
     cacheDataForOffline(event.data.key, event.data.data);
   }

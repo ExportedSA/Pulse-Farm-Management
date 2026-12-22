@@ -74,6 +74,15 @@ export function PrivacyPage() {
         <li>Email delivery: <Placeholder>SendGrid (Twilio), to confirm</Placeholder>.</li>
         <li>Payments: <Placeholder>Stripe, to confirm</Placeholder>.</li>
         <li>Error tracking: <Placeholder>Sentry, if enabled</Placeholder>.</li>
+        <li>
+          AI assistant (Ask Pulse): Anthropic PBC (United States), only for farms whose owner has turned Ask Pulse on. It
+          receives the notes and questions typed into Ask Pulse and the farm records needed to answer them, and no staff
+          names, contact details or locations from the records. Anthropic stores it in the United States, may process it
+          in the United States, Europe, Asia or Australia, doesn't use it to train its AI models, and deletes it within 30
+          days unless it needs to keep it longer to enforce its usage policy or the law requires it. Anthropic may not be
+          required to protect it in a way that, overall, gives safeguards comparable to New Zealand's Privacy Act, so it's
+          sent only with the authorisation described in the notice shown on the Ask Pulse page.
+        </li>
       </ul>
       <p>
         Some of these providers store or process information outside New Zealand. Under the Privacy Act (information

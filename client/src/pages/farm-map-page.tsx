@@ -39,7 +39,8 @@ import { POI_TYPES, poiType, safety } from "@/lib/safety";
 import { FreshwaterFields, cleanFreshwater, freshwaterChoices, type FreshwaterValue } from "@/components/farm-plan/FreshwaterFields";
 import { FRESHWATER_LAYER, freshwaterType, STOCK_EXCLUDED, STREAM_FLOW, CROSSING_TYPES } from "@shared/farm-plan";
 import { ACTIVITY_LABELS, WORK_ACTIVITIES, jobsApi, type Activity, type Job, type JobSummary } from "@/lib/jobs";
-import { isView, lastViewKey, startView, type View } from "@/components/farm-map/startView";
+import { farmBounds, isView, lastViewKey, startView, type View } from "@/components/farm-map/startView";
+import { OfflineMapButton, offlineBasemap, useOnline } from "@/components/farm-map/OfflineMap";
 import { AssetMenu, AssetPanel, EquipmentPanel, MachinePicker, equipmentOverlays } from "@/components/farm-map/AssetPanels";
 import { ASSET_TYPES, assetType as assetTypeOf } from "@shared/map-assets";
 import { MobPanel, MobsList, PaddockGrazing, mobOverlays, paddockAt } from "@/components/farm-map/MobPanels";
@@ -89,6 +90,9 @@ export default function FarmMapPage() {
   // Everyone starts on the farm's best imagery (Google satellite when set up); a choice made on this device is kept
   const [basemap, setBasemap] = useState(() => (prefs.basemap && BASEMAPS.find(b => b.key === prefs.basemap)?.available ? prefs.basemap : defaultBasemap()));
   const [visible, setVisible] = useState<Record<string, boolean>>(prefs.visible ?? {});
+  // With no signal the map shows the LINZ photos kept on this device (R1)
+  const online = useOnline();
+  const shownBasemap = offlineBasemap(basemap, online);
   useEffect(() => {
     if (!state) return;
     setVisible(v => Object.fromEntries(state.layers.map(l => [l.id, v[l.id] ?? l.visible])));
@@ -532,7 +536,7 @@ export default function FarmMapPage() {
 
   const statusLabel = { saved: "All changes saved", unsaved: "Unsaved changes", saving: "Saving…", offline: "Offline: map changes need a connection" }[saveState];
   const mappedTotal = state.paddocks.reduce((s, p) => s + (p.areaHa ?? 0), 0);
-  const basemapDef = BASEMAPS.find(b => b.key === basemap) ?? BASEMAPS[0];
+  const basemapDef = BASEMAPS.find(b => b.key === shownBasemap) ?? BASEMAPS[0];
 
   return (
     <div className="flex flex-col h-[calc(100dvh-4rem)] min-h-[480px]">
@@ -640,7 +644,7 @@ export default function FarmMapPage() {
         {/* Map */}
         <div className="relative min-h-0">
           <FarmMapCanvas
-            state={state} visible={visible} records={records} basemap={basemap} selection={selection} mode={mode}
+            state={state} visible={visible} records={records} basemap={shownBasemap} selection={selection} mode={mode}
             editGeometry={edit ? edit.history[edit.index].g : null}
             pending={pending}
             overlays={overlays}
@@ -701,6 +705,7 @@ export default function FarmMapPage() {
             <select className="h-8 rounded-md border bg-background px-1 text-xs" value={basemap} onChange={e => setBasemap(e.target.value)} aria-label="Aerial imagery">
               {BASEMAPS.map(b => <option key={b.key} value={b.key} disabled={!b.available}>{b.label}{b.available ? "" : " (needs key)"}</option>)}
             </select>
+            {currentFarm?.id && <OfflineMapButton farmId={currentFarm.id} bounds={farmBounds(state)} online={online} />}
           </div>
           {mode.kind === "pick" && (
             <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-[500] rounded-md bg-background/95 px-3 py-2 text-sm shadow">Tap paddocks to add them to the job. Tap again to remove.</div>
@@ -725,7 +730,7 @@ export default function FarmMapPage() {
             </div>
           )}
           {colourBy && <DashboardLegend result={dashboard} state={state} onClose={() => setColourBy("")} />}
-          {basemap === "google" && basemapDef.available && !attribution.startsWith("Google imagery couldn't") && (
+          {shownBasemap === "google" && basemapDef.available && !attribution.startsWith("Google imagery couldn't") && (
             <img src="https://maps.gstatic.com/mapfiles/api-3/images/google_white5_hdpi.png" alt="Google" width={66} height={26} className="absolute bottom-5 left-2 z-[400] pointer-events-none" />
           )}
           <div className="absolute bottom-0 left-0 z-[400] bg-background/80 px-2 py-0.5 text-[10px] text-muted-foreground max-w-[70%] truncate" title={basemapDef.captureNote}>

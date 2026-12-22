@@ -65,6 +65,7 @@ interface NutrientRow {
 interface Nutrients {
   season: string; nitrogenYear: { from: string; to: string }; capKgPerHa: number; capSource: string; rows: NutrientRow[];
   incomplete: { id: string; title: string; date: string; reason: string }[]; notByPaddock: { id: string; title: string; date: string }[];
+  patchy?: { id: string; title: string; date: string; missedHa: number; plannedHa: number }[];
 }
 
 export function NutrientsTab({ season }: { season: string }) {
@@ -120,6 +121,13 @@ export function NutrientsTab({ season }: { season: string }) {
               <div className="rounded-md border border-orange-200 bg-orange-50 p-3 text-sm">
                 <p className="font-medium inline-flex items-center gap-1"><AlertTriangle className="h-4 w-4" />Not counted</p>
                 <ul className="list-disc pl-5">{data.incomplete.map(x => <li key={x.id}>{x.title} ({shortDay(x.date)}): {x.reason}</li>)}</ul>
+              </div>
+            )}
+            {(data.patchy?.length ?? 0) > 0 && (
+              <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm">
+                <p className="font-medium inline-flex items-center gap-1"><AlertTriangle className="h-4 w-4" />Spreading proof shows missed areas</p>
+                <p className="text-xs text-muted-foreground">These are counted as if the whole area was spread. Check the figures against the proof.</p>
+                <ul className="list-disc pl-5">{data.patchy!.map(x => <li key={x.id}>{x.title} ({shortDay(x.date)}): {x.missedHa.toFixed(2)} ha of {x.plannedHa.toFixed(2)} ha missed</li>)}</ul>
               </div>
             )}
             {data.notByPaddock.length > 0 && (

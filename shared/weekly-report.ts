@@ -13,7 +13,7 @@ export interface WeeklyReport {
     feedBudget: { from: string; to: string; state: 'surplus' | 'deficit' | null; balance: number | null }[];
     feedBudgetMissing: string[];          // what the feed budget (L6) still needs
   };
-  milk: { days: number; litres: number | null; fat: number | null; protein: number | null; scc: number | null };
+  milk: { days: number; litres: number | null; fat: number | null; protein: number | null; scc: number | null; milkSolidsKg?: number | null };
   stock: { head: number; byClass: { stockClass: string; head: number }[]; arrived: number; left: number };
   treatments: {
     started: number;
@@ -70,7 +70,7 @@ export function reportSections(r: WeeklyReport): { heading: string; lines: strin
   const m = r.milk;
   const milk = m.days
     ? [
-      `${n0(m.litres ?? 0)} litres over ${m.days} day${m.days === 1 ? '' : 's'} recorded.`,
+      `${n0(m.litres ?? 0)} litres${m.milkSolidsKg != null ? ` (${n0(m.milkSolidsKg)} kg milksolids)` : ''} over ${m.days} day${m.days === 1 ? '' : 's'} recorded.`,
       [m.fat != null && `fat ${n1(m.fat)}%`, m.protein != null && `protein ${n1(m.protein)}%`, m.scc != null && `SCC ${n0(m.scc)} cells/ml`]
         .filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()) || 'No milk quality recorded.',
     ]

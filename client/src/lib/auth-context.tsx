@@ -2,6 +2,11 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 
+/** On sign-out: ask the service worker to drop the farm records kept for offline use (public/sw.js) */
+function clearOfflineData() {
+  navigator.serviceWorker?.controller?.postMessage({ type: "CLEAR_DATA" });
+}
+
 interface User {
   id: string;
   name: string;
@@ -92,6 +97,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOutMutation = useMutation({
     mutationFn: () => apiRequest("/api/auth/logout", "POST", {}),
     onSuccess: () => {
+      clearOfflineData();
       setUserSnapshot(null);
       setOfflineUser(null);
       queryClient.setQueryData(["/api/auth/user"], null);
@@ -120,6 +126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await signOutMutation.mutateAsync();
       } catch {
         // Offline/dev fallback: clear local session so UI signs out
+        clearOfflineData();
         setUserSnapshot(null);
         setOfflineUser(null);
         queryClient.setQueryData(["/api/auth/user"], null);

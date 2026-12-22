@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { safetyApi } from "@/lib/safety-people";
+import { isNativeApp, nativePost, watchBackgroundLocation } from "@/lib/native";
 
 // The person's own safety controls (build guide S3): SOS, the lone-worker timer, and sharing their
 // location while clocked in. Location sharing waits for the notice for staff and the owner's
@@ -178,7 +179,20 @@ export function LocationSharer() {
   });
   const on = !!data?.sharing && !!data?.clockedIn;
   useEffect(() => {
-    if (!on || !navigator.geolocation) return;
+    if (!on) return;
+    // In the app (R2): keeps sending with the screen off, from the native side
+    if (isNativeApp()) {
+      let last = 0;
+      let stop: (() => void) | null = null;
+      let cancelled = false;
+      watchBackgroundLocation(fix => {
+        if (Date.now() - last < 2 * 60_000) return;
+        last = Date.now();
+        nativePost("/api/safety/location", fix).catch(() => {});
+      }, message => toast.error(message)).then(s => { if (cancelled) s(); else stop = s; }).catch(() => {});
+      return () => { cancelled = true; stop?.(); };
+    }
+    if (!navigator.geolocation) return;
     let last = 0;
     const id = navigator.geolocation.watchPosition(p => {
       if (Date.now() - last < 2 * 60_000) return;
