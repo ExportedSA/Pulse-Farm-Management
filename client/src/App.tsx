@@ -125,6 +125,7 @@ import MyAccessPage from "@/pages/my-access-page";
 import CowRankingPage from "@/pages/cow-ranking-page";
 // Weekly farm report (X5)
 import WeeklyReportPage from "@/pages/weekly-report-page";
+import PartnersPage from "@/pages/partners-page";
 // Satellite pasture layer (X2)
 import SatellitePasturePage from "@/pages/satellite-pasture-page";
 // Pulse's assistant (X3)
@@ -269,6 +270,7 @@ function Router() {
         <Route path="/app/my-access" component={MyAccessPage} />
         <Route path="/app/cow-ranking" component={CowRankingPage} />
         <Route path="/app/weekly-report" component={WeeklyReportPage} />
+        <Route path="/app/partners" component={PartnersPage} />
         <Route path="/app/satellite-pasture" component={SatellitePasturePage} />
         <Route path="/app/assistant" component={AssistantPage} />
         <Route component={NotFound} />

@@ -78,6 +78,7 @@ import stockReconRouter from "./routes/stock-recon";
 import cowRankingRouter from "./routes/cow-ranking";
 // The weekly farm report (build guide X5)
 import weeklyReportsRouter from "./routes/weekly-reports";
+import { importsRouter as partnerImportsRouter, spreadingRouter, xeroRouter } from "./routes/partners";
 // Satellite pasture layer (build guide X2)
 import satelliteRouter from "./routes/satellite";
 // Pulse's assistant: notes to draft records, questions from the records (build guide X3)
@@ -225,6 +226,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use("/api/stock-recon", requireAuth, stockReconRouter);
   app.use("/api/cow-ranking", requireAuth, cowRankingRouter);
   app.use("/api/weekly-reports", requireAuth, weeklyReportsRouter);
+  app.use("/api/partner-imports", requireAuth, partnerImportsRouter);
+  app.use("/api/spreading-proofs", requireAuth, spreadingRouter);
+  app.use("/api/xero", requireAuth, xeroRouter);
   app.use("/api/satellite", requireAuth, satelliteRouter);
   app.use("/api/assistant", requireAuth, assistantRouter);
   app.use("/api/paddock-map", requireAuth, paddockMapRouter);

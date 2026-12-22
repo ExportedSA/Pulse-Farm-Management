@@ -459,6 +459,11 @@ export async function nutrientReport(farmId: string, season: string) {
     rows,
     incomplete: season_.incomplete,
     notByPaddock: season_.notByPaddock,
+    // Records a spreading file (R6) shows were spread patchily: still counted over the whole area
+    patchy: records.filter(r => r.details?.spreadingProof?.flagged).map(r => ({
+      id: r.id, title: r.title, date: r.occurredAt.toISOString().slice(0, 10),
+      missedHa: Number(r.details.spreadingProof.missedHa), plannedHa: Number(r.details.spreadingProof.plannedHa),
+    })),
   };
 }
 

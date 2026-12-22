@@ -653,6 +653,7 @@ export const breedingRecords = pgTable('breeding_records', {
   // Conception tracking
   conceptionConfirmed: boolean('conception_confirmed').default(false),
   serviceNumber: integer('service_number').default(1), // 1st, 2nd, 3rd service etc.
+  source: varchar('source', { length: 30 }), // 'minda' when brought in from an export (R3)
   // Notes
   notes: text('notes'),
   recordedBy: uuid('recorded_by').references(() => users.id).notNull(),
@@ -683,6 +684,7 @@ export const calvingRecords = pgTable('calving_records', {
   twinning: boolean('twinning').default(false),
   // Gestation
   gestationDays: integer('gestation_days'),
+  source: varchar('source', { length: 30 }), // 'minda' when brought in from an export (R3)
   // Notes
   notes: text('notes'),
   recordedBy: uuid('recorded_by').references(() => users.id).notNull(),
@@ -3182,6 +3184,9 @@ export const expenses = pgTable('expenses', {
   animalId: uuid('animal_id').references(() => animals.id),
   pastureId: uuid('pasture_id').references(() => pastures.id),
   vehicleId: uuid('vehicle_id').references(() => vehicles.id),
+  // Sent to Xero as a draft bill (build guide R5)
+  xeroInvoiceId: varchar('xero_invoice_id', { length: 64 }),
+  xeroSentAt: timestamp('xero_sent_at'),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -3272,6 +3277,12 @@ export const milkRecords = pgTable('milk_records', {
   totalValue: numeric('total_value', { precision: 12, scale: 2 }), // $
   milkingTime: varchar('milking_time', { length: 20 }), // 'morning', 'evening', 'combined'
   temperature: numeric('temperature', { precision: 5, scale: 2 }), // Celsius
+  // From a Farm Source download (build guide R4, migration 0058); one row per day per source
+  milkSolidsKg: numeric('milk_solids_kg', { precision: 10, scale: 2 }),
+  fatKg: numeric('fat_kg', { precision: 10, scale: 2 }),
+  proteinKg: numeric('protein_kg', { precision: 10, scale: 2 }),
+  grade: varchar('grade', { length: 100 }),
+  source: varchar('source', { length: 30 }),
   notes: text('notes'),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -4816,3 +4827,35 @@ export type MilkProduction = typeof milkProduction.$inferSelect;
 export type InsertMilkProduction = z.infer<typeof insertMilkProductionSchema>;
 export type ScheduledReport = typeof scheduledReports.$inferSelect;
 export type InsertScheduledReport = z.infer<typeof insertScheduledReportSchema>;
+
+// ===== Phones and partners (build guide R5, R6; migration 0058) =====
+
+// Proof of spreading from a TracMap or C-Dax file, checked against a fertiliser or effluent record
+export const spreadingProofs = pgTable('spreading_proofs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  recordId: uuid('record_id').references(() => farmRecords.id, { onDelete: 'cascade' }).notNull(),
+  source: varchar('source', { length: 30 }).notNull(),
+  fileName: varchar('file_name', { length: 255 }).notNull(),
+  swathM: numeric('swath_m', { precision: 6, scale: 2 }),
+  covered: jsonb('covered').$type<{ type: 'Polygon' | 'MultiPolygon'; coordinates: any }>().notNull(),
+  plannedHa: numeric('planned_ha', { precision: 10, scale: 3 }).notNull(),
+  coveredHa: numeric('covered_ha', { precision: 10, scale: 3 }).notNull(),
+  missedHa: numeric('missed_ha', { precision: 10, scale: 3 }).notNull(),
+  outsideHa: numeric('outside_ha', { precision: 10, scale: 3 }).notNull(),
+  flagged: boolean('flagged').notNull(),
+  createdBy: uuid('created_by').references(() => users.id).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// A farm's link to its Xero organisation; tokens are encrypted by the server (server/domain/xero.ts)
+export const xeroConnections = pgTable('xero_connections', {
+  farmId: uuid('farm_id').primaryKey().references(() => farms.id).default(currentFarm),
+  tenantId: varchar('tenant_id', { length: 64 }).notNull(),
+  tenantName: varchar('tenant_name', { length: 255 }),
+  tokens: text('tokens').notNull(),
+  scopes: text('scopes').notNull(),
+  connectedBy: uuid('connected_by').references(() => users.id).notNull(),
+  connectedAt: timestamp('connected_at', { withTimezone: true }).defaultNow().notNull(),
+  refreshedAt: timestamp('refreshed_at', { withTimezone: true }),
+});
