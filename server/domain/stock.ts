@@ -38,7 +38,7 @@ export interface MovementInput {
 export interface AsdInput { asdNumber?: string | null; otherParty?: string | null; otherPartyNait?: string | null }
 
 // Today on the farm's clock
-async function farmToday(farmId: string): Promise<string> {
+export async function farmToday(farmId: string): Promise<string> {
   const [farm] = await db.select({ timezone: farms.timezone }).from(farms).where(eq(farms.id, farmId));
   return new Intl.DateTimeFormat('en-CA', { timeZone: farm?.timezone || 'Pacific/Auckland' }).format(new Date());
 }
@@ -522,6 +522,11 @@ async function registerOn(farmId: string, day: string, balanceDate: string, herd
   return byClass;
 }
 
+/** The animal register on a day, by stock class (the feed budget's head counts, L6) */
+export async function registerByClass(farmId: string, day: string) {
+  return registerOn(farmId, day, await balanceDateOf(farmId));
+}
+
 async function mobsByClass(farmId: string) {
   const mobs = await db.select({
     id: animalGroups.id, name: animalGroups.name, stockClass: animalGroups.stockClass, headCount: animalGroups.headCount,
@@ -888,10 +893,10 @@ export async function naitCheck(farmId: string, seasonId?: string) {
   for (const l of lines) {
     const arrival = l.type === 'purchase' || l.type === 'transfer_in';
     const sent = queue.filter(q => q.animalId === l.animalId && (arrival ? ['movement', 'transfer_in'] : ['death']).includes(q.actionType));
-    if (sent.some(q => q.status === 'completed')) continue;
+    if (sent.some(q => q.status === 'sent' || q.status === 'by_processor')) continue;
     missing.push({
       animalId: l.animalId!, animal: names.get(l.animalId!) ?? 'animal', type: l.type, date: l.date,
-      naitStatus: sent.some(q => q.status === 'pending') ? 'waiting to send' : sent.some(q => q.status === 'failed') ? 'failed to send' : 'not recorded',
+      naitStatus: sent.some(q => q.status === 'pending' || q.status === 'exported') ? 'waiting to send' : sent.some(q => q.status === 'failed') ? 'failed to send' : 'not recorded',
     });
   }
 

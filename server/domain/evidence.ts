@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { db } from '../db';
 import { MapError, audit, isoUtc, rowsOf, uuidArray } from './farm-map';
 import { snapshotJob } from './versions';
+import { assertContractorsMayWork } from './contractor-prequal';
 
 // Imported GPS evidence and sharing jobs with contractors.
 // A drawn area is "recorded by hand"; only an imported track or covered area from the machine is
@@ -80,6 +81,9 @@ export async function shareJob(farmId: string, userId: string, id: string, userI
       const members = rowsOf(await tx.execute(sql`
         SELECT user_id FROM farm_members WHERE farm_id = ${farmId} AND user_id = ANY(${uuidArray(userIds)})`));
       if (members.length !== new Set(userIds).size) throw new MapError('Share only with people on this farm');
+      // Contractors newly given the job must be pre-qualified with current documents (P1)
+      const [current] = rowsOf(await tx.execute(sql`SELECT shared_with AS ids FROM applications WHERE id = ${id}`)) as any[];
+      await assertContractorsMayWork(farmId, userIds.filter(u => !((current?.ids ?? []) as string[]).includes(u)));
     }
     await snapshotJob(tx, id, userId, 'sharing');
     await tx.execute(sql`UPDATE applications SET shared_with = ${userIds.length ? uuidArray(userIds) : sql`'{}'::uuid[]`}, version = version + 1, updated_at = now() WHERE id = ${id}`);

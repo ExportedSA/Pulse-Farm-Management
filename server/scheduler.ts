@@ -1,6 +1,12 @@
 import { runComplianceChecks, getComplianceSummary } from './domain/complianceChecks';
 import logger from './config/logger';
 import { runJobReminders } from './domain/job-reminders';
+import { runNaitReminders } from './domain/nait';
+import { runSafetyChecks } from './domain/safety-live';
+import { runSignOutReminders } from './domain/check-in';
+import { runContractorExpiryReminders } from './domain/contractor-prequal';
+import { runWeeklyReports } from './domain/weekly-report';
+import { runSatelliteRefresh } from './domain/satellite';
 import { syncCowCounts } from './domain/billing';
 import { systemDb, withFarmDb } from './db';
 import { farms } from '@shared/schema';
@@ -185,9 +191,26 @@ export function initializeScheduler(): void {
   startComplianceScheduler(interval, true);
 
   // Job reminders: check every 15 minutes (each message only ever goes once)
-  const remind = () => runJobReminders().catch(error => logger.error({ error }, 'Job reminders failed'));
+  // NAIT actions past their deadline alert the owners and the person responsible (once each)
+  const remind = () => Promise.all([
+    runJobReminders().catch(error => logger.error({ error }, 'Job reminders failed')),
+    runNaitReminders().catch(error => logger.error({ error }, 'NAIT reminders failed')),
+  ]);
   jobReminderStart = setTimeout(remind, 60 * 1000);
   jobReminderInterval = setInterval(remind, 15 * 60 * 1000);
+
+  // Health and safety (build guide S3, S4): lone workers who missed a check-in, location points past
+  // the farm's retention period, and visitors past the time they said they'd leave. Every minute.
+  setInterval(() => {
+    runSafetyChecks().catch(error => logger.error({ error }, 'Safety checks failed'));
+    runSignOutReminders().catch(error => logger.error({ error }, 'Sign-out reminders failed'));
+    // Contractors' documents about to expire: at most hourly, each reminder once (P1)
+    runContractorExpiryReminders().catch(error => logger.error({ error }, 'Contractor expiry reminders failed'));
+    // Monday's weekly farm report, for the week before (X5): at most every 15 minutes, each farm once
+    runWeeklyReports().catch(error => logger.error({ error }, 'Weekly reports failed'));
+    // New satellite images for farms that turned the layer on (X2): at most daily
+    runSatelliteRefresh().catch(error => logger.error({ error }, 'Satellite refresh failed'));
+  }, 60 * 1000);
 
   // Billing: send each subscribed farm's cow count to Stripe daily (does nothing without Stripe)
   const syncCows = () => syncCowCounts()

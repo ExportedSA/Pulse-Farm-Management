@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Warehouse, Activity, Radio, GitBranch, Settings2, Wheat, Link2 } from "lucide-react";
+import { Warehouse, Activity, Radio, GitBranch, Settings2, Wheat, Link2, Milk } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -10,16 +10,17 @@ import { FeedHeadPanel } from "../components/dashboard/FeedHeadPanel";
 import { DraftGatePanel } from "../components/dashboard/DraftGatePanel";
 import { EidPanel } from "../components/dashboard/EidPanel";
 import { DraftRulesPanel, FeedLevelsPanel, StrideLinkPanel } from "../components/shed/ShedLinkPanels";
+import { MilkingsPanel } from "../components/shed/MilkingsPanel";
 import { getDemoMode, setDemoMode } from "../api/hardwareClient";
 
-type ShedTab = "link" | "rules" | "levels" | "feed" | "draft" | "eid";
+type ShedTab = "milkings" | "link" | "rules" | "levels" | "feed" | "draft" | "eid";
 
 export const ShedPage: React.FC = () => {
   const [demo, setDemo] = useState<boolean | null>(null);
   const [canToggle, setCanToggle] = useState<boolean>(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<ShedTab>("link");
+  const [tab, setTab] = useState<ShedTab>("milkings");
 
   useEffect(() => {
     (async () => {
@@ -110,7 +111,11 @@ export const ShedPage: React.FC = () => {
       )}
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as ShedTab)} className="space-y-6">
-        <TabsList className="grid w-full grid-cols-3 md:grid-cols-6 h-auto lg:w-auto lg:inline-grid">
+        <TabsList className="grid w-full grid-cols-3 md:grid-cols-7 h-auto lg:w-auto lg:inline-grid">
+          <TabsTrigger value="milkings" className="gap-2">
+            <Milk className="h-4 w-4" />
+            Milkings
+          </TabsTrigger>
           <TabsTrigger value="link" className="gap-2">
             <Link2 className="h-4 w-4" />
             Stride Link
@@ -136,6 +141,10 @@ export const ShedPage: React.FC = () => {
             EID Activity
           </TabsTrigger>
         </TabsList>
+
+        <TabsContent value="milkings" className="space-y-6">
+          <MilkingsPanel />
+        </TabsContent>
 
         <TabsContent value="link" className="space-y-6">
           <StrideLinkPanel />

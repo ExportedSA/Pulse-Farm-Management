@@ -520,7 +520,7 @@ export interface DocketInput {
   notes?: string | null;
 }
 
-async function docketsFor(farmId: string, appIds: string[]) {
+export async function docketsFor(farmId: string, appIds: string[]) {
   const map = new Map<string, any[]>();
   if (appIds.length === 0) return map;
   const rows = rowsOf(await db.execute(sql`

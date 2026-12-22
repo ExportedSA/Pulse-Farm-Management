@@ -1,654 +1,275 @@
-import { useState, useMemo } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+// NAIT (build guide C1): what the farm owes NAIT, each with its due date from OSPRI's rules.
+// Pulse can't send to NAIT itself until OSPRI grants API access, so for now: make NAIT's tag file,
+// upload it in NAIT, then mark the actions sent with NAIT's reference. Overdue actions alert the
+// owners and the person responsible (server/domain/nait.ts).
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Progress } from "@/components/ui/progress";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { toast } from "sonner";
-import { format } from "date-fns";
-import { 
-  Shield, CheckCircle2, XCircle, AlertTriangle, Clock, RefreshCw,
-  Upload, Download, Search, Plus, Truck, Skull, ArrowRightLeft,
-  FileText, Users, Loader2, ChevronRight, AlertCircle, Settings
-} from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Download, ExternalLink, FileText, Loader2, Search, Send, Undo2 } from "lucide-react";
 import type { Animal } from "@shared/schema";
+import type { NaitRules, NaitSource } from "@shared/nait-rules";
+import { NAIT_SOURCES } from "@shared/nait-rules";
+import { ScanToAdd } from "@/components/animals/ScanToAdd";
+import { useFarm } from "@/lib/farm-context";
 
-interface NaitRecord {
-  id: string;
-  animalId: string;
-  naitTag: string;
-  registrationDate: string;
-  status: "registered" | "pending" | "error";
-  lastSyncDate: string | null;
+interface QueueItem {
+  id: string; animalId: string | null; animal: string; rfid: string | null; action: string; actionLabel: string;
+  event: string | null; status: string; eventDate: string | null; dueOn: string | null; overdue: boolean; daysLeft: number | null;
+  basis: string | null; otherParty: string | null; otherPartyNait: string | null; asdNumber: string | null;
+  responsibleUserId: string | null; responsible: string | null;
+  exportBatchId: string | null; exportedAt: string | null; sentAt: string | null; sentBy: string | null; confirmation: string | null;
+  note: string | null;
+}
+interface RulesView { rules: NaitRules; readOn: string; sources: Record<string, NaitSource>; ruleSources: Record<string, string> }
+interface QueueView extends RulesView {
+  today: string; farmNaitNumber: string | null;
+  counts: { open: number; overdue: number; dueSoon: number; exported: number; sent: number };
+  items: QueueItem[];
+  people: { id: string; name: string }[];
+}
+interface ExportGroup {
+  key: string; action: string; title: string; form: { label: string; value: string | null }[];
+  rfids: string[]; noRfid: { id: string; animal: string }[]; itemIds: string[]; fileName: string;
+}
+interface ExportResult { batchId: string; groups: ExportGroup[]; deaths?: { id: string; animal: string; eventDate: string | null }[] }
+
+const OPEN = ["pending", "exported", "failed"];
+const STATUS_LABEL: Record<string, string> = {
+  pending: "To do", exported: "File made, waiting for NAIT", failed: "Failed", sent: "Done in NAIT",
+  by_processor: "Recorded by the processor", cancelled: "Cancelled",
+};
+const EVENT_LABEL: Record<string, string> = {
+  register: "Born", sale: "Sold", works: "Sent to works", transfer_out: "Transferred out", death: "Died",
+  rations: "Killed for rations", purchase: "Bought", transfer_in: "Arrived",
+};
+const BASIS_LABEL: Record<string, string> = {
+  tagged: "7 days after tagging", birth: "tag by 180 days, then 7 days to register", "moving off": "before it moves off",
+  "no date of birth": "no date of birth recorded",
+};
+const RULE_FIELDS: { key: keyof NaitRules; label: string; unit: string }[] = [
+  { key: "tagWithinDaysOfBirth", label: "Tag within", unit: "days of birth" },
+  { key: "registerWithinDaysOfTagging", label: "Register within", unit: "days of tagging" },
+  { key: "movementDaysAfter", label: "Record a movement within", unit: "days after it happens" },
+  { key: "deathWithinDays", label: "Declare a death within", unit: "days (blank: no deadline)" },
+];
+
+async function api<T>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  const { json, ...rest } = init ?? {};
+  const res = await fetch(url, {
+    credentials: "include", ...rest,
+    ...(json !== undefined ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(json) } : {}),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body?.error ?? `Request failed (${res.status})`);
+  return body as T;
 }
 
-interface NaitQueueItem {
-  id: string;
-  animalId: string | null;
-  actionType: string;
-  payload: any;
-  status: string;
-  attempts: number;
-  lastAttempt: string | null;
-  errorMessage: string | null;
-  createdAt: string;
+const nzDate = (day: string | null) => day
+  ? new Date(`${day}T00:00:00`).toLocaleDateString("en-NZ", { day: "numeric", month: "short", year: "numeric" })
+  : "—";
+
+function Due({ item }: { item: QueueItem }) {
+  if (!item.dueOn) return <span className="text-muted-foreground">No deadline</span>;
+  if (!OPEN.includes(item.status)) return <span>{nzDate(item.dueOn)}</span>;
+  if (item.overdue) return <Badge variant="destructive">{nzDate(item.dueOn)} · {-item.daysLeft!} day{item.daysLeft === -1 ? "" : "s"} late</Badge>;
+  if (item.daysLeft === 0) return <Badge className="bg-amber-500 hover:bg-amber-500">Today</Badge>;
+  return <span>{nzDate(item.dueOn)} <span className="text-muted-foreground">({item.daysLeft} day{item.daysLeft === 1 ? "" : "s"})</span></span>;
 }
 
-interface NaitStatus {
-  records: {
-    total: number;
-    registered: number;
-    pending: number;
-    errors: number;
-  };
-  queue: {
-    total: number;
-    pending: number;
-    failed: number;
-    completed: number;
-  };
-  lastSync: string | null;
+function SourceLink({ source }: { source?: NaitSource }) {
+  if (!source) return null;
+  return (
+    <a href={source.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline">
+      {source.title} <ExternalLink className="h-3 w-3" />
+    </a>
+  );
 }
 
 export default function NaitCompliancePage() {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState("overview");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedAnimals, setSelectedAnimals] = useState<string[]>([]);
-  
-  // Dialog states
-  const [showRegisterDialog, setShowRegisterDialog] = useState(false);
-  const [showMovementDialog, setShowMovementDialog] = useState(false);
-  const [showDeathDialog, setShowDeathDialog] = useState(false);
-  const [showTransferDialog, setShowTransferDialog] = useState(false);
-  const [showBulkRegisterDialog, setShowBulkRegisterDialog] = useState(false);
-  
-  // Form states
-  const [movementForm, setMovementForm] = useState({
-    movementDate: format(new Date(), "yyyy-MM-dd"),
-    fromLocation: "",
-    toLocation: "",
-    reason: "",
-  });
-  
-  const [deathForm, setDeathForm] = useState({
-    animalId: "",
-    deathDate: format(new Date(), "yyyy-MM-dd"),
-    cause: "",
-    disposalMethod: "",
-  });
-  
-  const [transferForm, setTransferForm] = useState({
-    transferDate: format(new Date(), "yyyy-MM-dd"),
-    transferType: "sale" as "sale" | "purchase",
-    otherPartyNait: "",
-    otherPartyName: "",
-    price: "",
-  });
+  const { currentFarm } = useFarm();
+  const canManage = currentFarm?.role === "owner" || currentFarm?.role === "manager";
+  const [tab, setTab] = useState("todo");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [exported, setExported] = useState<ExportResult | null>(null);
+  const [sentOpen, setSentOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState("");
+  const [sentOn, setSentOn] = useState("");
+  const [responsibleOpen, setResponsibleOpen] = useState(false);
+  const [responsibleId, setResponsibleId] = useState<string>("none");
+  const [search, setSearch] = useState("");
+  const [toRegister, setToRegister] = useState<string[]>([]);
+  const [rulesDraft, setRulesDraft] = useState<NaitRules | null>(null);
 
-  // Fetch NAIT status
-  const { data: naitStatus, isLoading: loadingStatus } = useQuery<NaitStatus>({
-    queryKey: ["/api/nait/status"],
-    queryFn: async () => {
-      const res = await fetch("/api/nait/status");
-      if (!res.ok) throw new Error("Failed to fetch NAIT status");
-      return res.json();
-    },
-    refetchInterval: 10000, // Refresh every 10 seconds
-  });
-
-  // Fetch animals
-  const { data: animals = [] } = useQuery<Animal[]>({
-    queryKey: ["/api/animals"],
-    queryFn: async () => {
-      const res = await fetch("/api/animals");
-      if (!res.ok) throw new Error("Failed to fetch animals");
-      return res.json();
-    },
-  });
-
-  // Fetch NAIT records
-  const { data: naitRecords = [] } = useQuery<NaitRecord[]>({
-    queryKey: ["/api/nait/records"],
-    queryFn: async () => {
-      const res = await fetch("/api/nait/records");
-      if (!res.ok) throw new Error("Failed to fetch NAIT records");
-      return res.json();
-    },
-  });
-
-  // Fetch unregistered animals
-  const { data: unregisteredAnimals = [] } = useQuery<Animal[]>({
-    queryKey: ["/api/nait/unregistered"],
-    queryFn: async () => {
-      const res = await fetch("/api/nait/unregistered");
-      if (!res.ok) throw new Error("Failed to fetch unregistered animals");
-      return res.json();
-    },
-  });
-
-  // Fetch queue
-  const { data: queueItems = [] } = useQuery<NaitQueueItem[]>({
+  const { data: view, isLoading, error } = useQuery<QueueView>({
     queryKey: ["/api/nait/queue"],
-    queryFn: async () => {
-      const res = await fetch("/api/nait/queue");
-      if (!res.ok) throw new Error("Failed to fetch NAIT queue");
-      return res.json();
-    },
-    refetchInterval: 5000,
+    queryFn: () => api<QueueView>("/api/nait/queue"),
   });
+  const { data: unregistered = [] } = useQuery<Animal[]>({
+    queryKey: ["/api/nait/unregistered"],
+    queryFn: () => api<Animal[]>("/api/nait/unregistered"),
+    enabled: tab === "register",
+  });
+  const refresh = () => queryClient.invalidateQueries({ predicate: q => String(q.queryKey[0]).startsWith("/api/nait") });
 
-  // Register mutation
+  const items = view?.items ?? [];
+  const open = items.filter(i => OPEN.includes(i.status));
+  const done = items.filter(i => !OPEN.includes(i.status));
+  const queuedForRegister = new Set(open.filter(i => i.action === "register").map(i => i.animalId));
+  const chosen = open.filter(i => selected.includes(i.id));
+
+  const exportMutation = useMutation({
+    mutationFn: (ids: string[]) => api<ExportResult>("/api/nait/exports", { method: "POST", json: { ids } }),
+    onSuccess: r => { setExported(r); refresh(); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const showBatch = useMutation({
+    mutationFn: (batchId: string) => api<ExportResult>(`/api/nait/exports/${batchId}`),
+    onSuccess: setExported,
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const sentMutation = useMutation({
+    mutationFn: () => api<{ sent: number }>("/api/nait/sent", { method: "POST", json: { ids: chosen.map(i => i.id), confirmation, sentOn: sentOn || null } }),
+    onSuccess: r => {
+      toast.success(`${r.sent} marked done in NAIT`);
+      setSentOpen(false); setSelected([]); setConfirmation(""); setSentOn(""); refresh();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const unsendMutation = useMutation({
+    mutationFn: (id: string) => api(`/api/nait/queue/${id}/unsend`, { method: "POST" }),
+    onSuccess: () => { toast.success("Back in the to-do list"); refresh(); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const responsibleMutation = useMutation({
+    mutationFn: () => api("/api/nait/responsible", { method: "POST", json: { ids: chosen.map(i => i.id), userId: responsibleId === "none" ? null : responsibleId } }),
+    onSuccess: () => { toast.success("Saved"); setResponsibleOpen(false); refresh(); },
+    onError: (e: Error) => toast.error(e.message),
+  });
   const registerMutation = useMutation({
-    mutationFn: async (data: { animalId: string; naitTag: string }) => {
-      const res = await fetch("/api/nait/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error("Failed to register");
-      return res.json();
+    mutationFn: () => api<{ queued: number; alreadyQueued: number }>("/api/nait/register", { method: "POST", json: { animalIds: toRegister } }),
+    onSuccess: r => {
+      toast.success(`${r.queued} added to the NAIT to-do list${r.alreadyQueued ? ` (${r.alreadyQueued} already there)` : ""}`);
+      setToRegister([]); setTab("todo"); refresh();
     },
-    onSuccess: () => {
-      toast.success("Registration queued");
-      queryClient.invalidateQueries({ queryKey: ["/api/nait"] });
-      setShowRegisterDialog(false);
-    },
-    onError: () => toast.error("Failed to register animal"),
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const rulesMutation = useMutation({
+    mutationFn: (rules: NaitRules) => api<RulesView>("/api/nait/rules", { method: "PUT", json: rules }),
+    onSuccess: () => { toast.success("Deadlines saved; due dates updated"); setRulesDraft(null); refresh(); },
+    onError: (e: Error) => toast.error(e.message),
   });
 
-  // Bulk register mutation
-  const bulkRegisterMutation = useMutation({
-    mutationFn: async (animalIds: string[]) => {
-      const res = await fetch("/api/nait/bulk-register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ animalIds }),
-      });
-      if (!res.ok) throw new Error("Failed to bulk register");
-      return res.json();
-    },
-    onSuccess: (data) => {
-      toast.success(`Bulk registration queued for ${data.results?.length || 0} animals`);
-      queryClient.invalidateQueries({ queryKey: ["/api/nait"] });
-      setShowBulkRegisterDialog(false);
-      setSelectedAnimals([]);
-    },
-    onError: () => toast.error("Failed to bulk register"),
-  });
+  const toggle = (id: string) => setSelected(s => s.includes(id) ? s.filter(x => x !== id) : [...s, id]);
+  const filteredUnregistered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return unregistered.filter(a => !q || [a.visualId, a.eid, a.lifetimeId].some(v => v?.toLowerCase().includes(q)));
+  }, [unregistered, search]);
 
-  // Movement mutation
-  const movementMutation = useMutation({
-    mutationFn: async (data: any) => {
-      const res = await fetch("/api/nait/movement", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error("Failed to record movement");
-      return res.json();
-    },
-    onSuccess: () => {
-      toast.success("Movement recorded");
-      queryClient.invalidateQueries({ queryKey: ["/api/nait"] });
-      setShowMovementDialog(false);
-      setSelectedAnimals([]);
-    },
-    onError: () => toast.error("Failed to record movement"),
-  });
+  if (isLoading) return <div className="flex items-center gap-2 p-6 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading NAIT…</div>;
+  if (error || !view) return <div className="p-6 text-destructive">{(error as Error)?.message ?? "Couldn't load NAIT"}</div>;
 
-  // Death mutation
-  const deathMutation = useMutation({
-    mutationFn: async (data: any) => {
-      const res = await fetch("/api/nait/death", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error("Failed to record death");
-      return res.json();
-    },
-    onSuccess: () => {
-      toast.success("Death notification queued");
-      queryClient.invalidateQueries({ queryKey: ["/api/nait"] });
-      setShowDeathDialog(false);
-    },
-    onError: () => toast.error("Failed to record death"),
-  });
-
-  // Transfer mutation
-  const transferMutation = useMutation({
-    mutationFn: async (data: any) => {
-      const res = await fetch("/api/nait/transfer", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error("Failed to record transfer");
-      return res.json();
-    },
-    onSuccess: () => {
-      toast.success("Transfer recorded");
-      queryClient.invalidateQueries({ queryKey: ["/api/nait"] });
-      setShowTransferDialog(false);
-      setSelectedAnimals([]);
-    },
-    onError: () => toast.error("Failed to record transfer"),
-  });
-
-  // Sync mutation
-  const syncMutation = useMutation({
-    mutationFn: async () => {
-      const res = await fetch("/api/nait/sync", { method: "POST" });
-      if (!res.ok) throw new Error("Failed to sync");
-      return res.json();
-    },
-    onSuccess: (data) => {
-      toast.success(`Synced ${data.processed} items`);
-      queryClient.invalidateQueries({ queryKey: ["/api/nait"] });
-    },
-    onError: () => toast.error("Sync failed"),
-  });
-
-  // Retry queue item mutation
-  const retryMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const res = await fetch(`/api/nait/queue/${id}/retry`, { method: "POST" });
-      if (!res.ok) throw new Error("Failed to retry");
-      return res.json();
-    },
-    onSuccess: () => {
-      toast.success("Retry queued");
-      queryClient.invalidateQueries({ queryKey: ["/api/nait/queue"] });
-    },
-  });
-
-  // Filter animals
-  const filteredAnimals = useMemo(() => {
-    if (!searchQuery) return animals.filter(a => a.status === "active");
-    const query = searchQuery.toLowerCase();
-    return animals.filter(a => 
-      a.status === "active" && (
-        a.cowId?.toLowerCase().includes(query) ||
-        a.naitTag?.toLowerCase().includes(query) ||
-        a.eid?.toLowerCase().includes(query)
-      )
-    );
-  }, [animals, searchQuery]);
-
-  // Get animal name
-  const getAnimalName = (animalId: string | null) => {
-    if (!animalId) return "Unknown";
-    const animal = animals.find(a => a.id === animalId);
-    return animal?.cowId || animal?.naitTag || animalId.slice(0, 8);
-  };
-
-  // Toggle animal selection
-  const toggleAnimalSelection = (animalId: string) => {
-    setSelectedAnimals(prev => 
-      prev.includes(animalId) 
-        ? prev.filter(id => id !== animalId)
-        : [...prev, animalId]
-    );
-  };
-
-  // Select all filtered animals
-  const selectAllFiltered = () => {
-    const filteredIds = filteredAnimals.map(a => a.id);
-    setSelectedAnimals(prev => {
-      const allSelected = filteredIds.every(id => prev.includes(id));
-      if (allSelected) {
-        return prev.filter(id => !filteredIds.includes(id));
-      }
-      return Array.from(new Set([...prev, ...filteredIds]));
-    });
-  };
+  const rules = rulesDraft ?? view.rules;
 
   return (
-    <div className="container mx-auto p-6 space-y-6">
-      {/* Header */}
-      <div className="flex justify-between items-start">
-        <div>
-          <h1 className="text-3xl font-bold flex items-center gap-2">
-            <Shield className="h-8 w-8 text-green-600" />
-            NAIT Compliance
-          </h1>
-          <p className="text-muted-foreground mt-1">
-            Manage NAIT registrations, movements, and compliance
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button 
-            variant="outline" 
-            onClick={() => syncMutation.mutate()}
-            disabled={syncMutation.isPending}
-          >
-            {syncMutation.isPending ? (
-              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-            ) : (
-              <RefreshCw className="h-4 w-4 mr-2" />
-            )}
-            Sync with NAIT
-          </Button>
-        </div>
+    <div className="space-y-6 p-4 md:p-6">
+      <div>
+        <h1 className="text-2xl font-semibold">NAIT</h1>
+        <p className="text-sm text-muted-foreground">
+          Farm NAIT number: {view.farmNaitNumber ?? <span className="text-amber-600">not set (add it in farm settings)</span>}
+        </p>
+        <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
+          Pulse lists what this farm owes NAIT from calvings, tagging, sales, purchases and deaths, with each deadline.
+          It can't send to NAIT itself yet: make the file here, upload it in NAIT, then mark it done with NAIT's reference.
+        </p>
       </div>
 
-      {/* Status Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-        <Card className="border-l-4 border-l-green-500">
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-muted-foreground">Registered</p>
-                <p className="text-3xl font-bold text-green-600">
-                  {naitStatus?.records.registered || 0}
-                </p>
-              </div>
-              <CheckCircle2 className="h-8 w-8 text-green-500" />
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-l-4 border-l-yellow-500">
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-muted-foreground">Pending</p>
-                <p className="text-3xl font-bold text-yellow-600">
-                  {naitStatus?.records.pending || 0}
-                </p>
-              </div>
-              <Clock className="h-8 w-8 text-yellow-500" />
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-l-4 border-l-red-500">
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-muted-foreground">Errors</p>
-                <p className="text-3xl font-bold text-red-600">
-                  {naitStatus?.records.errors || 0}
-                </p>
-              </div>
-              <XCircle className="h-8 w-8 text-red-500" />
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-l-4 border-l-orange-500">
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-muted-foreground">Unregistered</p>
-                <p className="text-3xl font-bold text-orange-600">
-                  {unregisteredAnimals.length}
-                </p>
-              </div>
-              <AlertTriangle className="h-8 w-8 text-orange-500" />
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-l-4 border-l-blue-500">
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-muted-foreground">Queue</p>
-                <p className="text-3xl font-bold text-blue-600">
-                  {naitStatus?.queue.pending || 0}
-                </p>
-              </div>
-              <Upload className="h-8 w-8 text-blue-500" />
-            </div>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Card><CardContent className="p-4"><div className="flex items-center gap-2 text-sm text-muted-foreground"><AlertTriangle className="h-4 w-4 text-destructive" /> Overdue</div><div className="text-2xl font-semibold">{view.counts.overdue}</div></CardContent></Card>
+        <Card><CardContent className="p-4"><div className="flex items-center gap-2 text-sm text-muted-foreground"><Clock className="h-4 w-4 text-amber-500" /> Due within 2 days</div><div className="text-2xl font-semibold">{view.counts.dueSoon}</div></CardContent></Card>
+        <Card><CardContent className="p-4"><div className="flex items-center gap-2 text-sm text-muted-foreground"><FileText className="h-4 w-4" /> Waiting for NAIT</div><div className="text-2xl font-semibold">{view.counts.exported}</div></CardContent></Card>
+        <Card><CardContent className="p-4"><div className="flex items-center gap-2 text-sm text-muted-foreground"><CheckCircle2 className="h-4 w-4 text-green-600" /> Done in NAIT</div><div className="text-2xl font-semibold">{view.counts.sent}</div></CardContent></Card>
       </div>
 
-      {/* Quick Actions */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick Actions</CardTitle>
-          <CardDescription>Common NAIT operations</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <Button 
-              variant="outline" 
-              className="h-auto py-4 flex flex-col items-center gap-2"
-              onClick={() => setShowBulkRegisterDialog(true)}
-            >
-              <Users className="h-6 w-6" />
-              <span>Bulk Register</span>
-            </Button>
-            <Button 
-              variant="outline" 
-              className="h-auto py-4 flex flex-col items-center gap-2"
-              onClick={() => setShowMovementDialog(true)}
-            >
-              <Truck className="h-6 w-6" />
-              <span>Record Movement</span>
-            </Button>
-            <Button 
-              variant="outline" 
-              className="h-auto py-4 flex flex-col items-center gap-2"
-              onClick={() => setShowDeathDialog(true)}
-            >
-              <Skull className="h-6 w-6" />
-              <span>Report Death</span>
-            </Button>
-            <Button 
-              variant="outline" 
-              className="h-auto py-4 flex flex-col items-center gap-2"
-              onClick={() => setShowTransferDialog(true)}
-            >
-              <ArrowRightLeft className="h-6 w-6" />
-              <span>Record Transfer</span>
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Main Content */}
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="unregistered">
-            Unregistered ({unregisteredAnimals.length})
-          </TabsTrigger>
-          <TabsTrigger value="records">All Records</TabsTrigger>
-          <TabsTrigger value="queue">
-            Queue ({queueItems.filter(q => q.status === "pending").length})
-          </TabsTrigger>
+          <TabsTrigger value="todo">To do ({view.counts.open})</TabsTrigger>
+          <TabsTrigger value="done">Done</TabsTrigger>
+          <TabsTrigger value="register">Register animals</TabsTrigger>
+          <TabsTrigger value="rules">Deadlines</TabsTrigger>
         </TabsList>
 
-        {/* Overview Tab */}
-        <TabsContent value="overview" className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Compliance Summary */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Compliance Summary</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div>
-                  <div className="flex justify-between text-sm mb-1">
-                    <span>Registration Rate</span>
-                    <span className="font-medium">
-                      {animals.length > 0 
-                        ? Math.round((naitStatus?.records.registered || 0) / animals.filter(a => a.status === "active").length * 100)
-                        : 0}%
-                    </span>
-                  </div>
-                  <Progress 
-                    value={animals.length > 0 
-                      ? (naitStatus?.records.registered || 0) / animals.filter(a => a.status === "active").length * 100
-                      : 0} 
-                  />
-                </div>
-                <div className="pt-4 border-t">
-                  <p className="text-sm text-muted-foreground">Last Sync</p>
-                  <p className="font-medium">
-                    {naitStatus?.lastSync 
-                      ? format(new Date(naitStatus.lastSync), "PPp")
-                      : "Never"}
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Recent Activity */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Recent Queue Activity</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {queueItems.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No recent activity</p>
-                ) : (
-                  <div className="space-y-2">
-                    {queueItems.slice(0, 5).map((item) => (
-                      <div key={item.id} className="flex items-center justify-between p-2 bg-muted rounded">
-                        <div className="flex items-center gap-2">
-                          <Badge variant={
-                            item.status === "completed" ? "default" :
-                            item.status === "failed" ? "destructive" : "secondary"
-                          }>
-                            {item.status}
-                          </Badge>
-                          <span className="text-sm capitalize">{item.actionType.replace("_", " ")}</span>
-                        </div>
-                        <span className="text-xs text-muted-foreground">
-                          {format(new Date(item.createdAt), "MMM d, HH:mm")}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Compliance Alerts */}
-          {unregisteredAnimals.length > 0 && (
-            <Card className="border-orange-500 bg-orange-50">
-              <CardContent className="pt-6">
-                <div className="flex items-start gap-4">
-                  <AlertTriangle className="h-6 w-6 text-orange-600" />
-                  <div>
-                    <p className="font-medium text-orange-800">
-                      {unregisteredAnimals.length} animals require NAIT registration
-                    </p>
-                    <p className="text-sm text-orange-700 mt-1">
-                      These animals have NAIT tags but are not yet registered in the NAIT system.
-                    </p>
-                    <Button 
-                      className="mt-3" 
-                      size="sm"
-                      onClick={() => {
-                        setSelectedAnimals(unregisteredAnimals.map(a => a.id));
-                        setShowBulkRegisterDialog(true);
-                      }}
-                    >
-                      Register All
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-        </TabsContent>
-
-        {/* Unregistered Tab */}
-        <TabsContent value="unregistered" className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="relative flex-1 max-w-sm">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search animals..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-10"
-              />
-            </div>
-            {selectedAnimals.length > 0 && (
-              <Button onClick={() => setShowBulkRegisterDialog(true)}>
-                Register Selected ({selectedAnimals.length})
+        {/* To do */}
+        <TabsContent value="todo" className="space-y-3">
+          {canManage && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-muted-foreground">{chosen.length} chosen</span>
+              <Button size="sm" disabled={!chosen.length || exportMutation.isPending} onClick={() => exportMutation.mutate(chosen.map(i => i.id))}>
+                <Download className="mr-1 h-4 w-4" /> Make NAIT files
               </Button>
-            )}
-          </div>
-
+              <Button size="sm" variant="outline" disabled={!chosen.length} onClick={() => setSentOpen(true)}>
+                <Send className="mr-1 h-4 w-4" /> Mark done in NAIT
+              </Button>
+              <Button size="sm" variant="outline" disabled={!chosen.length} onClick={() => { setResponsibleId("none"); setResponsibleOpen(true); }}>
+                Who's responsible
+              </Button>
+              {chosen.length > 0 && <Button size="sm" variant="ghost" onClick={() => setSelected([])}>Clear</Button>}
+            </div>
+          )}
           <Card>
             <CardContent className="p-0">
-              {unregisteredAnimals.length === 0 ? (
+              {open.length === 0 ? (
                 <div className="p-8 text-center text-muted-foreground">
-                  <CheckCircle2 className="h-12 w-12 mx-auto mb-4 text-green-500" />
-                  <p className="font-medium">All animals are registered!</p>
+                  <CheckCircle2 className="mx-auto mb-3 h-10 w-10 text-green-600" />
+                  Nothing owed to NAIT{view.rules.trackFrom ? ` since ${nzDate(view.rules.trackFrom)}` : ""}.
                 </div>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-12">
-                        <Checkbox 
-                          checked={unregisteredAnimals.every(a => selectedAnimals.includes(a.id))}
-                          onCheckedChange={() => {
-                            if (unregisteredAnimals.every(a => selectedAnimals.includes(a.id))) {
-                              setSelectedAnimals([]);
-                            } else {
-                              setSelectedAnimals(unregisteredAnimals.map(a => a.id));
-                            }
-                          }}
-                        />
-                      </TableHead>
-                      <TableHead>Animal ID</TableHead>
-                      <TableHead>NAIT Tag</TableHead>
-                      <TableHead>EID</TableHead>
-                      <TableHead>Breed</TableHead>
-                      <TableHead>Actions</TableHead>
+                      {canManage && <TableHead className="w-8">
+                        <Checkbox checked={chosen.length === open.length} onCheckedChange={c => setSelected(c ? open.map(i => i.id) : [])} aria-label="Choose all" />
+                      </TableHead>}
+                      <TableHead>Animal</TableHead>
+                      <TableHead>NAIT action</TableHead>
+                      <TableHead>What happened</TableHead>
+                      <TableHead>Due</TableHead>
+                      <TableHead>Responsible</TableHead>
+                      <TableHead>Status</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {unregisteredAnimals.map((animal) => (
-                      <TableRow key={animal.id}>
+                    {open.map(i => (
+                      <TableRow key={i.id} data-state={selected.includes(i.id) ? "selected" : undefined}>
+                        {canManage && <TableCell><Checkbox checked={selected.includes(i.id)} onCheckedChange={() => toggle(i.id)} aria-label={`Choose ${i.animal}`} /></TableCell>}
                         <TableCell>
-                          <Checkbox 
-                            checked={selectedAnimals.includes(animal.id)}
-                            onCheckedChange={() => toggleAnimalSelection(animal.id)}
-                          />
+                          <div className="font-medium">{i.animal}</div>
+                          <div className="text-xs text-muted-foreground">{i.rfid ?? <span className="text-amber-600">no RFID number</span>}</div>
                         </TableCell>
-                        <TableCell className="font-medium">
-                          {animal.cowId || "—"}
-                        </TableCell>
-                        <TableCell>{animal.naitTag || "—"}</TableCell>
-                        <TableCell className="font-mono text-xs">
-                          {animal.eid || "—"}
-                        </TableCell>
-                        <TableCell>{animal.breed || "—"}</TableCell>
+                        <TableCell>{i.actionLabel}</TableCell>
                         <TableCell>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              if (animal.naitTag) {
-                                registerMutation.mutate({
-                                  animalId: animal.id,
-                                  naitTag: animal.naitTag,
-                                });
-                              } else {
-                                toast.error("Animal has no NAIT tag");
-                              }
-                            }}
-                            disabled={!animal.naitTag || registerMutation.isPending}
-                          >
-                            Register
-                          </Button>
+                          <div>{EVENT_LABEL[i.event ?? ""] ?? i.event ?? "—"} {nzDate(i.eventDate)}</div>
+                          {i.otherParty && <div className="text-xs text-muted-foreground">{i.otherParty}{i.otherPartyNait ? ` · NAIT ${i.otherPartyNait}` : ""}</div>}
+                          {i.action !== "register" && i.action !== "death" && !i.otherPartyNait && <div className="text-xs text-amber-600">Other party's NAIT number missing</div>}
+                          {i.basis && <div className="text-xs text-muted-foreground">Due {BASIS_LABEL[i.basis] ?? i.basis}</div>}
+                        </TableCell>
+                        <TableCell><Due item={i} /></TableCell>
+                        <TableCell>{i.responsible ?? <span className="text-muted-foreground">Owners</span>}</TableCell>
+                        <TableCell>
+                          <div>{STATUS_LABEL[i.status] ?? i.status}</div>
+                          {i.exportBatchId && i.status === "exported" && <Button variant="ghost" size="sm" className="h-auto p-0 text-xs underline" onClick={() => showBatch.mutate(i.exportBatchId!)}>Open the file</Button>}
+                          {i.note && <div className="text-xs text-muted-foreground">{i.note}</div>}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -657,108 +278,42 @@ export default function NaitCompliancePage() {
               )}
             </CardContent>
           </Card>
+          <p className="text-xs text-muted-foreground">
+            Deaths are declared in NAIT itself; there's no file for them. Animals sent to the works are recorded by the
+            processor{view.rules.processorRecordsWorks ? "" : " (turned off in Deadlines)"}.
+          </p>
         </TabsContent>
 
-        {/* Records Tab */}
-        <TabsContent value="records" className="space-y-4">
+        {/* Done */}
+        <TabsContent value="done">
           <Card>
             <CardContent className="p-0">
-              {naitRecords.length === 0 ? (
-                <div className="p-8 text-center text-muted-foreground">
-                  <FileText className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                  <p>No NAIT records yet</p>
-                </div>
-              ) : (
+              {done.length === 0 ? <div className="p-8 text-center text-muted-foreground">Nothing done yet.</div> : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Animal</TableHead>
-                      <TableHead>NAIT Tag</TableHead>
-                      <TableHead>Registration Date</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Last Sync</TableHead>
+                      <TableHead>Animal</TableHead><TableHead>NAIT action</TableHead><TableHead>What happened</TableHead>
+                      <TableHead>Status</TableHead><TableHead>NAIT reference</TableHead><TableHead />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {naitRecords.map((record) => (
-                      <TableRow key={record.id}>
-                        <TableCell className="font-medium">
-                          {getAnimalName(record.animalId)}
-                        </TableCell>
-                        <TableCell>{record.naitTag}</TableCell>
+                    {done.map(i => (
+                      <TableRow key={i.id}>
+                        <TableCell className="font-medium">{i.animal}</TableCell>
+                        <TableCell>{i.actionLabel}</TableCell>
+                        <TableCell>{EVENT_LABEL[i.event ?? ""] ?? i.event ?? "—"} {nzDate(i.eventDate)}</TableCell>
                         <TableCell>
-                          {format(new Date(record.registrationDate), "MMM d, yyyy")}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={
-                            record.status === "registered" ? "default" :
-                            record.status === "error" ? "destructive" : "secondary"
-                          } className={record.status === "registered" ? "bg-green-500" : ""}>
-                            {record.status}
-                          </Badge>
+                          <div>{STATUS_LABEL[i.status] ?? i.status}</div>
+                          {i.note && <div className="text-xs text-muted-foreground">{i.note}</div>}
                         </TableCell>
                         <TableCell>
-                          {record.lastSyncDate 
-                            ? format(new Date(record.lastSyncDate), "MMM d, yyyy")
-                            : "—"}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Queue Tab */}
-        <TabsContent value="queue" className="space-y-4">
-          <Card>
-            <CardContent className="p-0">
-              {queueItems.length === 0 ? (
-                <div className="p-8 text-center text-muted-foreground">
-                  <CheckCircle2 className="h-12 w-12 mx-auto mb-4 text-green-500" />
-                  <p>Queue is empty</p>
-                </div>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Action</TableHead>
-                      <TableHead>Animal</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Attempts</TableHead>
-                      <TableHead>Created</TableHead>
-                      <TableHead>Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {queueItems.map((item) => (
-                      <TableRow key={item.id}>
-                        <TableCell className="capitalize">
-                          {item.actionType.replace("_", " ")}
-                        </TableCell>
-                        <TableCell>{getAnimalName(item.animalId)}</TableCell>
-                        <TableCell>
-                          <Badge variant={
-                            item.status === "completed" ? "default" :
-                            item.status === "failed" ? "destructive" : "secondary"
-                          } className={item.status === "completed" ? "bg-green-500" : ""}>
-                            {item.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{item.attempts}</TableCell>
-                        <TableCell>
-                          {format(new Date(item.createdAt), "MMM d, HH:mm")}
+                          {i.confirmation ?? "—"}
+                          {i.sentAt && <div className="text-xs text-muted-foreground">{nzDate(i.sentAt.slice(0, 10))}{i.sentBy ? ` · ${i.sentBy}` : ""}</div>}
                         </TableCell>
                         <TableCell>
-                          {item.status === "failed" && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => retryMutation.mutate(item.id)}
-                            >
-                              Retry
+                          {canManage && i.status === "sent" && (
+                            <Button size="sm" variant="ghost" disabled={unsendMutation.isPending} onClick={() => unsendMutation.mutate(i.id)}>
+                              <Undo2 className="mr-1 h-4 w-4" /> Not done
                             </Button>
                           )}
                         </TableCell>
@@ -770,282 +325,213 @@ export default function NaitCompliancePage() {
             </CardContent>
           </Card>
         </TabsContent>
-      </Tabs>
 
-      {/* Bulk Register Dialog */}
-      <Dialog open={showBulkRegisterDialog} onOpenChange={setShowBulkRegisterDialog}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Bulk Register Animals</DialogTitle>
-            <DialogDescription>
-              Register {selectedAnimals.length} selected animals with NAIT
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              This will queue registration requests for all selected animals that have NAIT tags.
-            </p>
-            <div className="max-h-48 overflow-y-auto border rounded p-2">
-              {selectedAnimals.map(id => {
-                const animal = animals.find(a => a.id === id);
+        {/* Register animals by hand */}
+        <TabsContent value="register" className="space-y-3">
+          <p className="max-w-3xl text-sm text-muted-foreground">
+            Calves born on this farm are added to the to-do list by themselves. Use this for animals Pulse doesn't
+            have as registered that it won't pick up, such as calves born before Pulse started tracking.
+          </p>
+          {canManage && (
+            <ScanToAdd id="nait-scan" className="max-w-sm" label="Scan tags to choose animals" onAnimal={a => {
+              if (!unregistered.some(u => u.id === a.id)) { toast(`${a.label} is already registered`); return; }
+              setToRegister(prev => prev.includes(a.id) ? prev : [...prev, a.id]);
+              toast.success(`${a.label} chosen`);
+            }} />
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative max-w-sm flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input placeholder="Find an animal" value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
+            </div>
+            {canManage && (
+              <Button disabled={!toRegister.length || registerMutation.isPending} onClick={() => registerMutation.mutate()}>
+                Add {toRegister.length || ""} to the to-do list
+              </Button>
+            )}
+          </div>
+          <Card>
+            <CardContent className="p-0">
+              {filteredUnregistered.length === 0 ? (
+                <div className="p-8 text-center text-muted-foreground">Every animal on the farm is recorded as registered.</div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      {canManage && <TableHead className="w-8" />}
+                      <TableHead>Animal</TableHead><TableHead>RFID</TableHead><TableHead>Born</TableHead><TableHead>In the to-do list</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredUnregistered.slice(0, 500).map(a => (
+                      <TableRow key={a.id}>
+                        {canManage && <TableCell>
+                          <Checkbox checked={toRegister.includes(a.id)} aria-label={`Choose ${a.visualId ?? a.eid ?? "animal"}`}
+                            onCheckedChange={() => setToRegister(s => s.includes(a.id) ? s.filter(x => x !== a.id) : [...s, a.id])} />
+                        </TableCell>}
+                        <TableCell className="font-medium">{a.visualId ?? a.lifetimeId ?? a.eid ?? "—"}</TableCell>
+                        <TableCell>{a.eid ?? "—"}</TableCell>
+                        <TableCell>{nzDate(a.dateOfBirth ?? null)}</TableCell>
+                        <TableCell>{queuedForRegister.has(a.id) ? "Yes" : ""}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Deadlines */}
+        <TabsContent value="rules">
+          <Card>
+            <CardHeader>
+              <CardTitle>Deadlines</CardTitle>
+              <CardDescription>
+                From OSPRI's published rules, read on {nzDate(view.readOn)}. Change them only if OSPRI changes its rules. Not legal advice.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              {RULE_FIELDS.map(f => {
+                const source = view.sources[view.ruleSources[f.key]];
+                const value = rules[f.key] as number | null;
                 return (
-                  <div key={id} className="flex justify-between py-1 text-sm">
-                    <span>{animal?.cowId || animal?.naitTag || id.slice(0, 8)}</span>
-                    <span className="text-muted-foreground">{animal?.naitTag || "No tag"}</span>
+                  <div key={f.key} className="space-y-1">
+                    <Label htmlFor={`rule-${f.key}`}>{f.label}</Label>
+                    <div className="flex items-center gap-2">
+                      <Input id={`rule-${f.key}`} type="number" min={0} className="w-24" disabled={!canManage}
+                        value={value ?? ""}
+                        onChange={e => setRulesDraft({ ...rules, [f.key]: e.target.value === "" ? null : Number(e.target.value) })} />
+                      <span className="text-sm text-muted-foreground">{f.unit}</span>
+                    </div>
+                    {source && <p className="text-xs text-muted-foreground">“{source.quote}” <SourceLink source={source} /></p>}
                   </div>
                 );
               })}
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowBulkRegisterDialog(false)}>
-              Cancel
-            </Button>
-            <Button 
-              onClick={() => bulkRegisterMutation.mutate(selectedAnimals)}
-              disabled={bulkRegisterMutation.isPending}
-            >
-              {bulkRegisterMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              Register All
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Movement Dialog */}
-      <Dialog open={showMovementDialog} onOpenChange={setShowMovementDialog}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Record Movement</DialogTitle>
-            <DialogDescription>
-              Record animal movement between locations
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div>
-              <Label>Movement Date</Label>
-              <Input
-                type="date"
-                value={movementForm.movementDate}
-                onChange={(e) => setMovementForm({ ...movementForm, movementDate: e.target.value })}
-              />
-            </div>
-            <div>
-              <Label>From Location (NAIT Number)</Label>
-              <Input
-                value={movementForm.fromLocation}
-                onChange={(e) => setMovementForm({ ...movementForm, fromLocation: e.target.value })}
-                placeholder="e.g., 12345-12345"
-              />
-            </div>
-            <div>
-              <Label>To Location (NAIT Number)</Label>
-              <Input
-                value={movementForm.toLocation}
-                onChange={(e) => setMovementForm({ ...movementForm, toLocation: e.target.value })}
-                placeholder="e.g., 67890-67890"
-              />
-            </div>
-            <div>
-              <Label>Reason (optional)</Label>
-              <Input
-                value={movementForm.reason}
-                onChange={(e) => setMovementForm({ ...movementForm, reason: e.target.value })}
-                placeholder="e.g., Grazing, Sale, etc."
-              />
-            </div>
-            <div>
-              <Label>Selected Animals ({selectedAnimals.length})</Label>
-              {selectedAnimals.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Select animals from the list first</p>
-              ) : (
-                <div className="text-sm text-muted-foreground">
-                  {selectedAnimals.slice(0, 3).map(id => getAnimalName(id)).join(", ")}
-                  {selectedAnimals.length > 3 && ` +${selectedAnimals.length - 3} more`}
+              <div className="flex items-start gap-3">
+                <Switch id="rule-processor" checked={rules.processorRecordsWorks} disabled={!canManage}
+                  onCheckedChange={c => setRulesDraft({ ...rules, processorRecordsWorks: c })} />
+                <div className="space-y-1">
+                  <Label htmlFor="rule-processor">The processor records animals sent to the works</Label>
+                  <p className="text-xs text-muted-foreground">“{view.sources.processor?.quote}” <SourceLink source={view.sources.processor} /></p>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="rule-track">Track from</Label>
+                <Input id="rule-track" type="date" className="w-44" disabled={!canManage} value={rules.trackFrom ?? ""}
+                  onChange={e => setRulesDraft({ ...rules, trackFrom: e.target.value || null })} />
+                <p className="text-xs text-muted-foreground">
+                  Births and movements before this day aren't listed, so records from before Pulse don't all show as overdue.
+                </p>
+              </div>
+              <div className="space-y-1 text-xs text-muted-foreground">
+                <p>NAIT's tag file: “{NAIT_SOURCES.tagFile.quote}” <SourceLink source={view.sources.tagFile} /></p>
+                <p>Movements: “{NAIT_SOURCES.movementForm.quote}” <SourceLink source={view.sources.movementForm} /></p>
+              </div>
+              {canManage && (
+                <div className="flex gap-2">
+                  <Button disabled={!rulesDraft || rulesMutation.isPending} onClick={() => rulesDraft && rulesMutation.mutate(rulesDraft)}>Save deadlines</Button>
+                  {rulesDraft && <Button variant="ghost" onClick={() => setRulesDraft(null)}>Cancel</Button>}
                 </div>
               )}
-            </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      {/* The files to upload in NAIT */}
+      <Dialog open={!!exported} onOpenChange={o => !o && setExported(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Files for NAIT</DialogTitle>
+            <DialogDescription>
+              Download each file and upload it in NAIT with the details shown. Then choose the actions here and mark them done with NAIT's reference.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[60vh] space-y-4 overflow-y-auto">
+            {exported?.groups.map((g, n) => (
+              <Card key={g.key}>
+                <CardContent className="space-y-2 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-medium">{g.title}</div>
+                    {g.rfids.length > 0 && (
+                      <Button size="sm" asChild>
+                        <a href={`/api/nait/exports/${exported.batchId}?format=csv&group=${n + 1}`} download={g.fileName}>
+                          <Download className="mr-1 h-4 w-4" /> {g.fileName} ({g.rfids.length})
+                        </a>
+                      </Button>
+                    )}
+                  </div>
+                  <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-1 text-sm">
+                    {g.form.map(f => (
+                      <div key={f.label} className="contents">
+                        <dt className="text-muted-foreground">{f.label}</dt>
+                        <dd>{f.value ?? <span className="text-amber-600">choose in NAIT</span>}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {g.noRfid.length > 0 && (
+                    <p className="text-sm text-amber-600">
+                      Not in the file (no 15-digit RFID number): {g.noRfid.map(x => x.animal).join(", ")}. Enter these in NAIT by hand.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            ))}
+            {!!exported?.deaths?.length && (
+              <p className="text-sm text-muted-foreground">
+                Deaths to declare in NAIT itself: {exported.deaths.map(d => `${d.animal} (${nzDate(d.eventDate)})`).join(", ")}.
+              </p>
+            )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowMovementDialog(false)}>
-              Cancel
-            </Button>
-            <Button 
-              onClick={() => movementMutation.mutate({
-                animalIds: selectedAnimals,
-                ...movementForm,
-              })}
-              disabled={movementMutation.isPending || selectedAnimals.length === 0}
-            >
-              {movementMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              Record Movement
-            </Button>
+            <Button variant="outline" onClick={() => setExported(null)}>Close</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Death Dialog */}
-      <Dialog open={showDeathDialog} onOpenChange={setShowDeathDialog}>
+      {/* Done in NAIT */}
+      <Dialog open={sentOpen} onOpenChange={setSentOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Report Death</DialogTitle>
-            <DialogDescription>
-              Notify NAIT of an animal death
-            </DialogDescription>
+            <DialogTitle>Mark {chosen.length} done in NAIT</DialogTitle>
+            <DialogDescription>Only once NAIT has accepted them. Enter the reference NAIT gave you.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
-            <div>
-              <Label>Animal</Label>
-              <Select
-                value={deathForm.animalId}
-                onValueChange={(v) => setDeathForm({ ...deathForm, animalId: v })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select animal" />
-                </SelectTrigger>
-                <SelectContent>
-                  {animals.filter(a => a.status === "active").map((animal) => (
-                    <SelectItem key={animal.id} value={animal.id}>
-                      {animal.cowId || animal.naitTag || animal.id.slice(0, 8)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="nait-confirmation">NAIT's reference</Label>
+              <Input id="nait-confirmation" value={confirmation} maxLength={200} onChange={e => setConfirmation(e.target.value)} />
             </div>
-            <div>
-              <Label>Death Date</Label>
-              <Input
-                type="date"
-                value={deathForm.deathDate}
-                onChange={(e) => setDeathForm({ ...deathForm, deathDate: e.target.value })}
-              />
-            </div>
-            <div>
-              <Label>Cause of Death</Label>
-              <Input
-                value={deathForm.cause}
-                onChange={(e) => setDeathForm({ ...deathForm, cause: e.target.value })}
-                placeholder="e.g., Disease, Accident, etc."
-              />
-            </div>
-            <div>
-              <Label>Disposal Method</Label>
-              <Select
-                value={deathForm.disposalMethod}
-                onValueChange={(v) => setDeathForm({ ...deathForm, disposalMethod: v })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select method" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="burial">Burial</SelectItem>
-                  <SelectItem value="rendering">Rendering</SelectItem>
-                  <SelectItem value="incineration">Incineration</SelectItem>
-                  <SelectItem value="other">Other</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="space-y-1">
+              <Label htmlFor="nait-sent-on">Done in NAIT on</Label>
+              <Input id="nait-sent-on" type="date" className="w-44" value={sentOn} max={view.today} onChange={e => setSentOn(e.target.value)} />
+              <p className="text-xs text-muted-foreground">Leave blank for today.</p>
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowDeathDialog(false)}>
-              Cancel
-            </Button>
-            <Button 
-              onClick={() => deathMutation.mutate(deathForm)}
-              disabled={deathMutation.isPending || !deathForm.animalId}
-            >
-              {deathMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              Report Death
-            </Button>
+            <Button variant="outline" onClick={() => setSentOpen(false)}>Cancel</Button>
+            <Button disabled={!confirmation.trim() || sentMutation.isPending} onClick={() => sentMutation.mutate()}>Mark done</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Transfer Dialog */}
-      <Dialog open={showTransferDialog} onOpenChange={setShowTransferDialog}>
-        <DialogContent className="max-w-lg">
+      {/* Who's responsible */}
+      <Dialog open={responsibleOpen} onOpenChange={setResponsibleOpen}>
+        <DialogContent>
           <DialogHeader>
-            <DialogTitle>Record Transfer</DialogTitle>
-            <DialogDescription>
-              Record sale or purchase of animals
-            </DialogDescription>
+            <DialogTitle>Who's responsible for {chosen.length}</DialogTitle>
+            <DialogDescription>They and the owners are alerted if these pass their deadline.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
-            <div>
-              <Label>Transfer Type</Label>
-              <Select
-                value={transferForm.transferType}
-                onValueChange={(v: "sale" | "purchase") => setTransferForm({ ...transferForm, transferType: v })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="sale">Sale (Transfer Out)</SelectItem>
-                  <SelectItem value="purchase">Purchase (Transfer In)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label>Transfer Date</Label>
-              <Input
-                type="date"
-                value={transferForm.transferDate}
-                onChange={(e) => setTransferForm({ ...transferForm, transferDate: e.target.value })}
-              />
-            </div>
-            <div>
-              <Label>Other Party NAIT Number</Label>
-              <Input
-                value={transferForm.otherPartyNait}
-                onChange={(e) => setTransferForm({ ...transferForm, otherPartyNait: e.target.value })}
-                placeholder="e.g., 12345-12345"
-              />
-            </div>
-            <div>
-              <Label>Other Party Name (optional)</Label>
-              <Input
-                value={transferForm.otherPartyName}
-                onChange={(e) => setTransferForm({ ...transferForm, otherPartyName: e.target.value })}
-                placeholder="Buyer/Seller name"
-              />
-            </div>
-            <div>
-              <Label>Price (optional)</Label>
-              <Input
-                type="number"
-                value={transferForm.price}
-                onChange={(e) => setTransferForm({ ...transferForm, price: e.target.value })}
-                placeholder="Total price"
-              />
-            </div>
-            <div>
-              <Label>Selected Animals ({selectedAnimals.length})</Label>
-              {selectedAnimals.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Select animals from the list first</p>
-              ) : (
-                <div className="text-sm text-muted-foreground">
-                  {selectedAnimals.slice(0, 3).map(id => getAnimalName(id)).join(", ")}
-                  {selectedAnimals.length > 3 && ` +${selectedAnimals.length - 3} more`}
-                </div>
-              )}
-            </div>
-          </div>
+          <Select value={responsibleId} onValueChange={setResponsibleId}>
+            <SelectTrigger aria-label="Person responsible"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Owners only</SelectItem>
+              {view.people.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowTransferDialog(false)}>
-              Cancel
-            </Button>
-            <Button 
-              onClick={() => transferMutation.mutate({
-                animalIds: selectedAnimals,
-                ...transferForm,
-                price: transferForm.price ? parseFloat(transferForm.price) : undefined,
-              })}
-              disabled={transferMutation.isPending || selectedAnimals.length === 0}
-            >
-              {transferMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              Record Transfer
-            </Button>
+            <Button variant="outline" onClick={() => setResponsibleOpen(false)}>Cancel</Button>
+            <Button disabled={responsibleMutation.isPending} onClick={() => responsibleMutation.mutate()}>Save</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

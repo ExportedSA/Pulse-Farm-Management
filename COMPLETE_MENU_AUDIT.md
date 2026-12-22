@@ -384,20 +384,7 @@ Based on AppSidebar.tsx, the application has:
   - POST `/api/nait` - Submit NAIT record
   - GET `/api/nait/core` - NAIT core data
 
-### 10.2 NZFAP (/app/nzfap-compliance)
-- **Route**: `/app/nzfap-compliance`
-- **Component**: `NZFAPCompliancePage`
-- **Status**: ✅ WORKING
-- **Features**:
-  - NZFAP compliance tracking
-  - Audit preparation
-  - Documentation management
-  - Compliance checklist
-- **API Endpoints**:
-  - GET `/api/nzfap` - NZFAP data
-  - POST `/api/nzfap` - Update compliance
-
-### 10.3 Farm Compliance (/app/farm-compliance)
+### 10.2 Farm Compliance (/app/farm-compliance)
 - **Route**: `/app/farm-compliance`
 - **Component**: `FarmCompliancePage`
 - **Status**: ✅ WORKING
@@ -612,7 +599,7 @@ Based on AppSidebar.tsx, the application has:
 - **Timesheets**: `/api/timesheets` (CRUD)
 - **Equipment**: `/api/equipment` (CRUD)
 - **NAIT**: `/api/nait` (multiple endpoints)
-- **Compliance**: `/api/compliance`, `/api/nzfap` (multiple endpoints)
+- **Compliance**: `/api/compliance` (multiple endpoints)
 - **Reports**: `/api/reports` (multiple endpoints)
 - **Chat**: `/api/chat` (CRUD)
 

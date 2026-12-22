@@ -1,12 +1,16 @@
 import { db } from '../db';
 import {
   farms, farmRecords, pastures, attachments, animals, animalTreatments, products, farmHazards, safetyIncidents,
-  stockTransactions, type FarmRecord,
+  stockTransactions, staffCertifications, staffProfiles, users, naitQueue, stockSeasons, type FarmRecord,
 } from '@shared/schema';
-import { and, asc, eq, gte, inArray, isNull, lt, ne, notInArray } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lt, lte, ne, notInArray, or } from 'drizzle-orm';
 import { MONTHLY_CHECK_ITEMS, SEASON_MONTHS } from '@shared/dairy-diary';
-import { seasonRange, seasonSummary } from './season';
-import { ASD_TYPES, STOCK_MOVEMENT_LABELS, type StockMovementType } from '@shared/stock';
+import { rangeSummary, seasonRange, seasonSummary, SYNTHETIC_N_CAP } from './season';
+import { ASD_TYPES, STOCK_MOVEMENT_LABELS, signedQuantity, type StockMovementType } from '@shared/stock';
+import { NAIT_ACTIONS, type NaitAction } from '@shared/nait-rules';
+import { docketsFor, listApplications } from './applications';
+import { gpsSummary } from './evidence';
+import { farmToday, naitCheck, seasonReport } from './stock';
 
 // What the Fonterra Dairy Diary, the Farm Dairy Records return and the regional council expect
 // to see, checked against the farm's records, plus the audit pack those records print as.
@@ -109,8 +113,12 @@ function seasonMonthsSoFar(season: string, now = new Date()) {
   return { finished: SEASON_MONTHS.slice(0, index), current: SEASON_MONTHS[index] };
 }
 
-async function loadSeason(farmId: string, season: string) {
+function loadSeason(farmId: string, season: string) {
   const { from, to } = seasonRange(season);
+  return loadPeriod(farmId, from, to);
+}
+
+async function loadPeriod(farmId: string, from: Date, to: Date) {
   const [farm] = await db.select({ name: farms.name, settings: farms.settings }).from(farms).where(eq(farms.id, farmId));
   const paddocks = await db.select({ id: pastures.id, name: pastures.name }).from(pastures).where(eq(pastures.farmId, farmId));
   const records = await db
@@ -160,6 +168,8 @@ async function loadSeason(farmId: string, season: string) {
       withdrawalDays: animalTreatments.milkWithdrawalDays,
       productWithdrawalDays: products.milkWithdrawalDays,
       withdrawalEnd: animalTreatments.milkWithdrawalEndDate,
+      meatWithholdingHours: animalTreatments.meatWithholdingHours,
+      meatClearAt: animalTreatments.meatClearAt,
       staffMember: animalTreatments.staffMember,
     })
     .from(animalTreatments)
@@ -182,7 +192,7 @@ async function loadSeason(farmId: string, season: string) {
   };
 }
 
-type SeasonData = Awaited<ReturnType<typeof loadSeason>>;
+type SeasonData = Awaited<ReturnType<typeof loadPeriod>>;
 
 // Checks every record of the given types and reports each incomplete one
 function recordsRequirement(
@@ -438,10 +448,33 @@ function where(record: FarmRecord, names: Map<string, string>): string {
   return record.area ? 'Drawn area' : record.latitude != null ? `${record.latitude}, ${record.longitude}` : '';
 }
 
+/**
+ * Where it was, as GPS: the point recorded, else the middle of the drawn area (average of its corners)
+ */
+export function centreOf(geometry: any): [number, number] | null {
+  const points: number[][] = [];
+  const walk = (c: any) => { if (typeof c?.[0] === 'number') points.push(c); else if (Array.isArray(c)) c.forEach(walk); };
+  walk(geometry?.coordinates);
+  if (!points.length) return null;
+  const lng = points.reduce((s, p) => s + p[0], 0) / points.length;
+  const lat = points.reduce((s, p) => s + p[1], 0) / points.length;
+  return [lat, lng];
+}
+const latLng = (p: [number, number] | null) => (p ? `${p[0].toFixed(5)}, ${p[1].toFixed(5)}` : '');
+function gps(record: FarmRecord): string {
+  if (record.latitude != null && record.longitude != null) return latLng([Number(record.latitude), Number(record.longitude)]);
+  const c = centreOf(record.area);
+  return c ? `${latLng(c)} (middle of area)` : '';
+}
+
 const hectares = (record: FarmRecord) => (record.areaHa != null ? String(Math.round(Number(record.areaHa) * 100) / 100) : '');
 
 export async function auditPack(farmId: string, season: string) {
   const data = await loadSeason(farmId, season);
+  return { season, farmName: data.farm?.name ?? null, generatedAt: new Date().toISOString(), sections: recordSections(data) };
+}
+
+function recordSections(data: SeasonData): PackSection[] {
   const names = data.paddockNames;
   const of = (...types: string[]) => data.records.filter(r => types.includes(r.type));
   const sections: PackSection[] = [];
@@ -449,7 +482,7 @@ export async function auditPack(farmId: string, season: string) {
   // Column order follows the Fonterra Dairy Diary pages
   sections.push({
     key: 'spray', title: 'Agrichemical spray diary',
-    headers: ['Person applying', 'Date', 'Reason for use', 'Paddocks / area', 'Area (ha)', 'Products', 'Rate', 'Application method', 'Non-grazing period (days)', 'Date clear', 'Weather', 'Notes'],
+    headers: ['Person applying', 'Date', 'Reason for use', 'Paddocks / area', 'Area (ha)', 'GPS (lat, long)', 'Products', 'Rate', 'Application method', 'Non-grazing period (days)', 'Date clear', 'Weather', 'Notes'],
     rows: of('spray').map(r => {
       const d = r.details ?? {};
       const mix: any[] = Array.isArray(d.products) ? d.products : has(d.product) ? [{ product: d.product, rate: d.rate, rateUnit: d.rateUnit }] : [];
@@ -458,7 +491,7 @@ export async function auditPack(farmId: string, season: string) {
       const weather = [d.windDirection && `wind ${d.windDirection}`, has(d.windSpeed) && `${d.windSpeed} km/h`, has(d.temperature) && `${d.temperature}°C`].filter(Boolean).join(', ');
       return [
         [text(d.operator), has(d.operatorCert) ? `(${d.operatorCert})` : ''].filter(Boolean).join(' '),
-        ymd(r.occurredAt), text(d.reasonForUse), where(r, names), hectares(r),
+        ymd(r.occurredAt), text(d.reasonForUse), where(r, names), hectares(r), gps(r),
         mix.map(p => text(p.product)).join(' + '),
         mix.map(p => (has(p.rate) ? `${p.rate} ${p.rateUnit ?? 'L/ha'}` : '')).join(' + '),
         text(d.applicationMethod), text(d.withholdingDays), clear, weather, text(r.notes),
@@ -468,15 +501,16 @@ export async function auditPack(farmId: string, season: string) {
 
   sections.push({
     key: 'nutrients', title: 'Fertiliser and effluent applications',
-    headers: ['Date', 'Paddocks / area', 'Area covered (ha)', 'Product', 'Rate', 'Amount applied', 'Method', 'Spread by', 'Notes'],
+    headers: ['Date', 'Paddocks / area', 'Area covered (ha)', 'GPS (lat, long)', 'Product', 'Rate', 'Amount applied', 'Method', 'Spread by', 'Docket', 'Notes'],
     rows: of('fertiliser', 'effluent').map(r => {
       const d = r.details ?? {};
+      const docket = [text(d.docketNumber), data.withPhoto.has(r.id) ? 'photo on file' : ''].filter(Boolean).join(', ');
       if (r.type === 'effluent') {
-        return [ymd(r.occurredAt), where(r, names), hectares(r), 'Farm dairy effluent', has(d.depthMm) ? `${d.depthMm} mm` : '',
-          has(d.volumeM3) ? `${d.volumeM3} m³` : '', 'Effluent irrigation', '', [has(d.soilCondition) && `Soil ${String(d.soilCondition).toLowerCase()}`, text(r.notes)].filter(Boolean).join('. ')];
+        return [ymd(r.occurredAt), where(r, names), hectares(r), gps(r), 'Farm dairy effluent', has(d.depthMm) ? `${d.depthMm} mm` : '',
+          has(d.volumeM3) ? `${d.volumeM3} m³` : '', 'Effluent irrigation', '', docket, [has(d.soilCondition) && `Soil ${String(d.soilCondition).toLowerCase()}`, text(r.notes)].filter(Boolean).join('. ')];
       }
-      return [ymd(r.occurredAt), where(r, names), hectares(r), text(d.product), has(d.rate) ? `${d.rate} kg/ha` : '',
-        has(d.amountApplied) ? `${d.amountApplied} ${d.amountUnit ?? 'kg'}` : '', text(d.applicationMethod), text(d.applicator), text(r.notes)];
+      return [ymd(r.occurredAt), where(r, names), hectares(r), gps(r), text(d.product), has(d.rate) ? `${d.rate} kg/ha` : '',
+        has(d.amountApplied) ? `${d.amountApplied} ${d.amountUnit ?? 'kg'}` : '', text(d.applicationMethod), text(d.applicator), docket, text(r.notes)];
     }),
   });
 
@@ -512,12 +546,18 @@ export async function auditPack(farmId: string, season: string) {
 
   sections.push({
     key: 'treatments', title: 'Animal treatments',
-    headers: ['Date', 'Animal', 'Condition', 'Product', 'Dose', 'Milk withholding (days)', 'Milk clear date', 'Treated by'],
+    headers: ['Date', 'Animal', 'Condition', 'Product', 'Dose', 'Milk withholding (days)', 'Milk clear date',
+      'Meat withholding (days)', 'Meat clear date', 'Treated by'],
     rows: data.treatments.map(t => {
       const days = t.withdrawalDays ?? t.productWithdrawalDays;
       const clear = t.withdrawalEnd ?? (days != null ? ymd(new Date(new Date(t.dateTime).getTime() + days * DAY_MS)) : '');
+      const meatDays = t.meatWithholdingHours != null ? String(Math.round(t.meatWithholdingHours / 24 * 10) / 10) : '';
       return [t.dateTime.slice(0, 10), text(t.animal ?? t.cowId), text(t.condition), text(t.product ?? t.treatmentType),
-        [text(t.doseAmount), text(t.doseUnit)].filter(Boolean).join(' '), days != null ? String(days) : '', clear, text(t.staffMember)];
+        [text(t.doseAmount), text(t.doseUnit)].filter(Boolean).join(' '), days != null ? String(days) : '', clear,
+        meatDays,
+        t.meatClearAt ? ymd(new Date(t.meatClearAt))
+          : t.meatWithholdingHours != null ? ymd(new Date(new Date(t.dateTime).getTime() + t.meatWithholdingHours * 3_600_000)) : '',
+        text(t.staffMember)];
     }),
   });
 
@@ -536,7 +576,7 @@ export async function auditPack(farmId: string, season: string) {
       ymd(d.occurredAt), text(d.details?.expiryDate), data.withPhoto.has(d.id) ? 'Yes' : 'No']),
   });
 
-  return { season, farmName: data.farm?.name ?? null, generatedAt: new Date().toISOString(), sections };
+  return sections;
 }
 
 /**
@@ -545,4 +585,313 @@ export async function auditPack(farmId: string, season: string) {
 export function toCsv(section: PackSection): string {
   const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   return '﻿' + [section.headers, ...section.rows].map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
+}
+
+// ===== 12-month audit pack (build guide C5) =====
+// Everything an auditor asks for over the last 12 months: treatments and withholding, sprays and
+// fertiliser with their dockets and GPS, the nitrogen check, training, incidents, and the NAIT and
+// stock reconciliations. It's saved when built, so a link shared with an auditor shows exactly what
+// was built (server/domain/audit-share.ts), as PDF and CSV (server/domain/audit-files.ts).
+
+export interface AuditSection extends PackSection {
+  note?: string;
+  source?: string;
+}
+
+export interface TwelveMonthPack {
+  farmName: string | null;
+  farmNait: string | null;
+  from: string;          // first day covered
+  to: string;            // last day covered
+  generatedAt: string;
+  buildMs: number;
+  preparedFor?: string;  // who the farm built it for, e.g. a processor, the council or the bank
+  sections: AuditSection[];
+}
+
+/** The order the pack's sections are printed in */
+export const TWELVE_MONTH_SECTIONS = [
+  'treatments', 'spray', 'nutrients', 'jobs', 'nitrogen', 'nitrogen_paddocks', 'nitrogen_gaps', 'training', 'incidents',
+  'nait_actions', 'nait_check', 'stock_reconciliation', 'stock', 'feed_in', 'feed', 'monthly_checks', 'documents',
+] as const;
+
+const dayDate = (day: string) => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d); };
+const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const nextDay = (day: string) => { const d = dayDate(day); d.setDate(d.getDate() + 1); return dayOf(d); };
+const nzDay = (iso: string | Date | null | undefined, tz = 'Pacific/Auckland') =>
+  (iso ? new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(iso)) : '');
+const longDay = (day: string) => dayDate(day).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** The 12 months ending on `today`: from the day after the same date last year */
+export function twelveMonthsTo(today: string): { from: string; to: string } {
+  const start = dayDate(today);
+  start.setFullYear(start.getFullYear() - 1);
+  start.setDate(start.getDate() + 1);
+  return { from: dayOf(start), to: today };
+}
+
+// NES-F years for nitrogen run 1 July to 30 June (reg 36)
+function nitrogenYears(from: string, to: string) {
+  const years: { from: string; to: string }[] = [];
+  const first = dayDate(from);
+  let y = first.getMonth() >= 6 ? first.getFullYear() : first.getFullYear() - 1;
+  while (`${y}-07-01` <= to) {
+    years.push({ from: `${y}-07-01`, to: `${y + 1}-06-30` });
+    y++;
+  }
+  return years;
+}
+
+export const NES_F_SOURCE = 'Resource Management (National Environmental Standards for Freshwater) Regulations 2020: reg 32 '
+  + '(the nitrogen cap: no more than 190 kg/ha/year, averaged over the land in pastoral use and on each hectare not growing '
+  + 'annual forage crops), reg 33, and reg 36 (dairy farms report to the regional council by 31 July for the 12 months '
+  + 'ending 30 June). legislation.govt.nz, version as at 8 October 2026.';
+
+async function nitrogenSections(farmId: string, from: string, to: string, today: string): Promise<AuditSection[]> {
+  const periods = [{ label: `This pack: ${longDay(from)} to ${longDay(to)}`, from, to },
+    ...nitrogenYears(from, to).map(y => ({
+      label: `NES-F year ${longDay(y.from)} to ${longDay(y.to)}${y.to > today ? ' (so far)' : ''}`, from: y.from, to: y.to,
+    }))];
+  const rows: string[][] = [];
+  let packPaddocks: Awaited<ReturnType<typeof rangeSummary>>['nitrogen'] | null = null;
+  const gaps = new Map<string, string[]>();
+  for (const p of periods) {
+    const sum = await rangeSummary(farmId, dayDate(p.from), dayDate(nextDay(p.to)));
+    const n = sum.nitrogen;
+    if (!packPaddocks) packPaddocks = n;
+    const highest = n.byPaddock[0];
+    const over = (n.syntheticKgPerHa != null && n.syntheticKgPerHa > SYNTHETIC_N_CAP) || (highest && highest.kgPerHa > SYNTHETIC_N_CAP);
+    for (const i of sum.incomplete) gaps.set(i.id, [i.title, i.reason]);
+    rows.push([
+      p.label,
+      sum.effectiveAreaHa != null ? String(sum.effectiveAreaHa) : '',
+      sum.effectiveAreaSource ?? 'not set',
+      String(n.syntheticKg),
+      n.syntheticKgPerHa != null ? String(n.syntheticKgPerHa) : '',
+      highest ? `${highest.kgPerHa} (${highest.name})` : '',
+      String(SYNTHETIC_N_CAP),
+      n.syntheticKgPerHa == null ? "Can't tell: the farm's effective area isn't set" : over ? 'No: over the cap' : 'Yes',
+      String(sum.incomplete.length),
+    ]);
+  }
+  const sections: AuditSection[] = [{
+    key: 'nitrogen', title: 'Nitrogen check (synthetic nitrogen cap)',
+    headers: ['Period', 'Area used (ha)', 'Area from', 'Synthetic N applied (kg)', 'Average (kg N/ha)', 'Highest paddock (kg N/ha)',
+      'Cap (kg N/ha/year)', 'Within the cap', 'Records not counted'],
+    rows,
+    note: "Pulse counts nitrogen from fertiliser records with the product's analysis, uses the farm's effective area as the "
+      + "land in pastoral use, and doesn't separate annual forage crops or separate blocks (contiguous landholdings). "
+      + 'Records not counted are listed under "Nitrogen: records not counted". Check these figures before you report them.',
+    source: NES_F_SOURCE,
+  }];
+  sections.push({
+    key: 'nitrogen_paddocks', title: 'Nitrogen by paddock (this pack\u2019s 12 months)',
+    headers: ['Paddock', 'Area (ha)', 'Synthetic N (kg N/ha)', 'Over 190 kg N/ha'],
+    rows: (packPaddocks?.byPaddock ?? []).map(p => [p.name, p.areaHa != null ? String(p.areaHa) : '', String(p.kgPerHa), p.kgPerHa > SYNTHETIC_N_CAP ? 'Yes' : 'No']),
+    note: packPaddocks?.notByPaddock
+      ? `${plural(packPaddocks.notByPaddock, 'application')} drawn as an area without a paddock, or without a rate, can't be split by paddock and isn't in this table.`
+      : undefined,
+    source: NES_F_SOURCE,
+  });
+  if (gaps.size) {
+    sections.push({
+      key: 'nitrogen_gaps', title: 'Nitrogen: records not counted',
+      headers: ['Record', 'Why it isn\u2019t counted'],
+      rows: Array.from(gaps.values()),
+    });
+  }
+  return sections;
+}
+
+async function jobsSection(farmId: string, from: string, to: string, tz: string): Promise<AuditSection> {
+  const jobs = [
+    ...await listApplications(farmId, { activity: 'spray', status: 'completed', from, to }),
+    ...await listApplications(farmId, { activity: 'fertiliser', status: 'completed', from, to }),
+  ].sort((a: any, b: any) => String(a.completedAt).localeCompare(String(b.completedAt)));
+  const dockets = await docketsFor(farmId, jobs.map((j: any) => j.id));
+  const rows: string[][] = [];
+  for (const j of jobs as any[]) {
+    const g = j.hasGps ? await gpsSummary(j.id) : null;
+    const ds = dockets.get(j.id) ?? [];
+    const centre = centreOf({ coordinates: (j.lines ?? []).map((l: any) => l.geometry?.coordinates) });
+    rows.push([
+      nzDay(j.completedAt, tz), j.activity === 'spray' ? 'Spray' : 'Fertiliser', text(j.title), text(j.products),
+      j.netHa != null ? String(Math.round(j.netHa * 100) / 100) : '', text(j.contractor),
+      j.evidence === 'gps' ? 'GPS track' : j.evidence === 'manual' ? 'Marked done by hand' : 'As planned',
+      g ? [g.source, g.coveredPct != null ? `${g.coveredPct}% of the area covered` : null, g.coveredOutsideHa > 0 ? `${g.coveredOutsideHa} ha outside` : null,
+        g.trackOutsideM > 0 ? `track ${g.trackOutsideM} m outside` : null].filter(Boolean).join('; ') : '',
+      latLng(centre),
+      ds.map((d: any) => [d.number, d.supplier, d.docketDate, d.quantity != null ? `${d.allocated ?? d.quantity} ${d.unit ?? ''}`.trim() : null].filter(Boolean).join(' · ')).join(' | '),
+      String(ds.reduce((n: number, d: any) => n + (d.attachments?.length ?? 0), 0)),
+    ]);
+  }
+  return {
+    key: 'jobs', title: 'Spray and fertiliser jobs: dockets and GPS',
+    headers: ['Completed', 'Job', 'Title', 'Products', 'Net area (ha)', 'Contractor', 'Evidence', 'GPS check', 'Centre (lat, long)', 'Dockets', 'Docket photos'],
+    rows,
+    note: jobs.length >= 300 ? 'Showing the latest 300 jobs of each kind.' : undefined,
+  };
+}
+
+async function trainingSection(farmId: string, from: string, to: string): Promise<AuditSection> {
+  const rows = await db
+    .select({
+      person: users.name, position: staffProfiles.position, name: staffCertifications.name, type: staffCertifications.type,
+      issuer: staffCertifications.issuingBody, number: staffCertifications.certificateNumber, issued: staffCertifications.issueDate,
+      expires: staffCertifications.expiryDate, document: staffCertifications.documentUrl,
+    })
+    .from(staffCertifications)
+    .innerJoin(staffProfiles, eq(staffProfiles.id, staffCertifications.staffProfileId))
+    .leftJoin(users, eq(users.id, staffProfiles.userId))
+    .where(and(
+      eq(staffProfiles.farmId, farmId),
+      or(isNull(staffCertifications.issueDate), lte(staffCertifications.issueDate, to)),
+      or(isNull(staffCertifications.expiryDate), gte(staffCertifications.expiryDate, from)),
+    ))
+    .orderBy(asc(users.name), asc(staffCertifications.name));
+  return {
+    key: 'training', title: 'Training and certificates',
+    headers: ['Person', 'Role', 'Training or certificate', 'Type', 'Issued by', 'Number', 'Issued', 'Expires', `On ${longDay(to)}`, 'Copy on file'],
+    rows: rows.map(r => [text(r.person), text(r.position), r.name, text(r.type), text(r.issuer), text(r.number), text(r.issued), text(r.expires),
+      r.expires && r.expires < to ? `Expired ${r.expires}` : r.issued && r.issued > to ? 'Not yet issued' : 'Current', r.document ? 'Yes' : 'No']),
+    note: 'Training and certificates held at any time in the 12 months, from each person\u2019s staff profile.',
+  };
+}
+
+async function incidentsSection(farmId: string, fromAt: Date, toAt: Date, tz: string): Promise<AuditSection> {
+  const rows = await db
+    .select({
+      occurredAt: safetyIncidents.occurredAt, type: safetyIncidents.type, severity: safetyIncidents.severity,
+      description: safetyIncidents.description, location: safetyIncidents.location, status: safetyIncidents.status,
+      resolvedAt: safetyIncidents.resolvedAt, reportedBy: users.name,
+    })
+    .from(safetyIncidents)
+    .leftJoin(users, eq(users.id, safetyIncidents.reportedBy))
+    .where(and(eq(safetyIncidents.farmId, farmId), gte(safetyIncidents.occurredAt, fromAt), lt(safetyIncidents.occurredAt, toAt)))
+    .orderBy(asc(safetyIncidents.occurredAt));
+  const label = (v: string) => v.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+  return {
+    key: 'incidents', title: 'Incidents',
+    headers: ['Date', 'Type', 'Severity', 'What happened', 'Where', 'Status', 'Resolved', 'Reported by'],
+    rows: rows.map(r => [nzDay(r.occurredAt, tz), label(r.type), label(r.severity), r.description, text(r.location), label(r.status),
+      r.resolvedAt ? nzDay(r.resolvedAt, tz) : '', text(r.reportedBy)]),
+  };
+}
+
+async function naitSections(farmId: string, from: string, to: string, today: string, tz: string): Promise<AuditSection[]> {
+  const rows = await db
+    .select({
+      eventDate: naitQueue.eventDate, createdAt: naitQueue.createdAt, action: naitQueue.actionType, status: naitQueue.status,
+      dueOn: naitQueue.dueOn, sentAt: naitQueue.sentAt, confirmation: naitQueue.confirmation, payload: naitQueue.payload,
+      visualId: animals.visualId, eid: animals.eid, responsible: users.name,
+    })
+    .from(naitQueue)
+    .leftJoin(animals, eq(animals.id, naitQueue.animalId))
+    .leftJoin(users, eq(users.id, naitQueue.responsibleUserId))
+    .where(and(eq(naitQueue.farmId, farmId), ne(naitQueue.status, 'cancelled')))
+    .orderBy(asc(naitQueue.eventDate), asc(naitQueue.createdAt));
+  const inPeriod = rows.filter(r => {
+    const day = r.eventDate ?? nzDay(r.createdAt, tz);
+    return day >= from && day <= to;
+  });
+  const statusLabel: Record<string, string> = {
+    pending: 'To do', exported: 'In a file, waiting for NAIT', sent: 'Done in NAIT', by_processor: 'Recorded by the processor', failed: 'Failed',
+  };
+  const actions: AuditSection = {
+    key: 'nait_actions', title: 'NAIT: registrations and movements',
+    headers: ['Event date', 'Animal', 'RFID', 'Action', 'Other NAIT number', 'Due', 'Status', 'Done in NAIT on', 'NAIT reference', 'On time', 'Responsible'],
+    rows: inPeriod.map(r => {
+      const sentDay = r.sentAt ? nzDay(r.sentAt, tz) : '';
+      const onTime = r.status === 'by_processor' ? 'n/a'
+        : !r.dueOn ? 'No deadline'
+          : sentDay ? (sentDay <= r.dueOn ? 'Yes' : `No: ${sentDay}`)
+            : r.dueOn < today ? 'Overdue' : 'Not yet due';
+      return [text(r.eventDate), text(r.visualId), text(r.eid), NAIT_ACTIONS[r.action as NaitAction] ?? r.action,
+        text((r.payload as any)?.otherPartyNait), text(r.dueOn), statusLabel[r.status] ?? r.status, sentDay, text(r.confirmation), onTime, text(r.responsible)];
+    }),
+    note: 'From Pulse\u2019s NAIT to-do list. Done in NAIT means the farm entered NAIT\u2019s reference for it.',
+    source: 'Deadlines from OSPRI\u2019s NAIT rules as set on the farm\u2019s NAIT page (shared/nait-rules.ts lists each source).',
+  };
+  const check = await naitCheck(farmId);
+  const checkRows: string[][] = [
+    ['Animals on the farm today', String(check.registration.onFarm)],
+    ['Not recorded in Pulse as registered with NAIT', check.registration.hasRecords ? String(check.registration.unregisteredCount) : 'No registrations recorded in Pulse yet'],
+    ['Arrivals and deaths this season with no NAIT movement done', String(check.movements.missingCount)],
+  ];
+  if (check.snapshot) {
+    checkRows.push(
+      [`NAIT\u2019s animal list as at ${check.snapshot.asAt}`, `${check.snapshot.head} animals`],
+      ['Matched to animals on the farm that day', String(check.snapshot.matched)],
+      ['Only in NAIT', String(check.snapshot.onlyInNaitCount)],
+      ['Only in Pulse', String(check.snapshot.onlyInPulseCount)],
+    );
+  } else {
+    checkRows.push(['NAIT\u2019s animal list', 'Not uploaded to Pulse, so not compared']);
+  }
+  return [actions, {
+    key: 'nait_check', title: 'NAIT reconciliation',
+    headers: ['Check', 'Result'],
+    rows: checkRows,
+    note: `Checked on ${longDay(today)} for the stock season ${check.season.startsOn} to ${check.season.endsOn}.`,
+  }];
+}
+
+async function stockReconciliationSection(farmId: string, from: string, to: string): Promise<AuditSection> {
+  const seasons = await db.select().from(stockSeasons)
+    .where(and(eq(stockSeasons.farmId, farmId), lte(stockSeasons.startsOn, to), gte(stockSeasons.endsOn, from)))
+    .orderBy(asc(stockSeasons.startsOn));
+  const rows: string[][] = [];
+  const notes: string[] = [];
+  for (const s of seasons) {
+    const report = await seasonReport(farmId, s.id);
+    if (!report) continue;
+    const label = `${s.startsOn} to ${s.endsOn}${s.closedAt ? '' : ' (open)'}`;
+    for (const r of report.rows) {
+      const signed = Object.entries(r.byType).map(([type, q]) => signedQuantity(type, q ?? 0));
+      rows.push([label, r.stockClass, r.lastClosing != null ? String(r.lastClosing) : '', String(r.opening),
+        String(signed.filter(q => q > 0).reduce((a, b) => a + b, 0)), String(-signed.filter(q => q < 0).reduce((a, b) => a + b, 0)),
+        String(r.closing), r.balances ? 'Yes' : 'No']);
+    }
+    const nc = report.notCounted;
+    if (nc.issues || nc.killsheetHead || nc.calves) {
+      notes.push(`${label}: not yet counted: ${[nc.issues && plural(nc.issues, 'register problem'), nc.killsheetHead && `${nc.killsheetHead} head on killsheets`, nc.calves && plural(nc.calves, 'calf')].filter(Boolean).join(', ')}.`);
+    }
+  }
+  return {
+    key: 'stock_reconciliation', title: 'Stock reconciliation',
+    headers: ['Stock season', 'Stock class', 'Last season\u2019s closing', 'Opening', 'Head in', 'Head out', 'Closing', 'Adds up'],
+    rows,
+    note: seasons.length ? notes.join(' ') || undefined : 'No stock seasons started in Pulse for these 12 months.',
+  };
+}
+
+/**
+ * The 12-month audit pack, built from the farm's records (in the farm's own request context)
+ */
+export async function buildTwelveMonthPack(farmId: string, period?: { from: string; to: string }): Promise<TwelveMonthPack> {
+  const started = Date.now();
+  const today = await farmToday(farmId);
+  const { from, to } = period ?? twelveMonthsTo(today);
+  const [farm] = await db.select({ name: farms.name, naitNumber: farms.naitNumber, timezone: farms.timezone }).from(farms).where(eq(farms.id, farmId));
+  const tz = farm?.timezone || 'Pacific/Auckland';
+  const fromAt = dayDate(from);
+  const toAt = dayDate(nextDay(to));
+  const data = await loadPeriod(farmId, fromAt, toAt);
+  const records = recordSections(data);
+  const pick = (key: string) => records.find(s => s.key === key)!;
+
+  const sections: AuditSection[] = [
+    pick('treatments'), pick('spray'), pick('nutrients'),
+    await jobsSection(farmId, from, to, tz),
+    ...await nitrogenSections(farmId, from, to, today),
+    await trainingSection(farmId, from, to),
+    await incidentsSection(farmId, fromAt, toAt, tz),
+    ...await naitSections(farmId, from, to, today, tz),
+    await stockReconciliationSection(farmId, from, to),
+    pick('stock'), pick('feed_in'), pick('feed'), pick('monthly_checks'), pick('documents'),
+  ];
+  return {
+    farmName: farm?.name ?? null, farmNait: farm?.naitNumber ?? null, from, to,
+    generatedAt: new Date().toISOString(), buildMs: Date.now() - started, sections,
+  };
 }

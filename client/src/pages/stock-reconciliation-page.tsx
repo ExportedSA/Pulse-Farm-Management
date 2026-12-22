@@ -14,6 +14,7 @@ import {
   ASD_TYPES, STOCK_CLASSES, STOCK_MOVEMENT_LABELS, STOCK_MOVEMENT_TYPES, isStockIn, isValidBalanceDate,
   type ClassTotals, type MobCheck, type StockMovementType,
 } from "@shared/stock";
+import { ScanCount, type ScanTally } from "@/components/animals/ScanCount";
 import { MobDifferences, NaitCheck, RecordsToCount, RolloverDialog, type ToCount } from "./stock-reconciliation-checks";
 
 // Stock reconciliation by season: opening numbers per class, movements (entered here with their
@@ -331,21 +332,34 @@ function CountDialog({ open, onOpenChange, initialClass, kind }: {
   const [count, setCount] = useState<number | "">("");
   const [countedAt, setCountedAt] = useState(today);
   const [notes, setNotes] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const [tally, setTally] = useState<ScanTally | null>(null);
   useEffect(() => {
     if (!open) return;
     setStockClass(initialClass ?? STOCK_CLASSES[0]); setCount(""); setCountedAt(today()); setNotes("");
+    setScanning(false); setTally(null);
   }, [open, initialClass]);
+  // Counting by scanning fills in the head counted; it can still be changed by hand
+  const scanned = (t: ScanTally) => {
+    setTally(t);
+    if (t.counted.length || t.unknown.length) setCount(t.inClass);
+  };
   const save = useMutation({
     mutationFn: () => {
       if (count === "") throw new Error(kind === "nait" ? "Enter NAIT's number of animals" : "Enter how many were counted");
-      return api("/api/stock-recon/counts", json("POST", { kind, stockClass: kind === "nait" ? null : stockClass, count, countedAt, notes: notes || null }));
+      // A scanned count says so in its notes, with any tags that weren't in the register
+      const scanNote = scanning && tally && (tally.counted.length || tally.unknown.length)
+        ? [`Counted by scanning: ${tally.inClass} ${stockClass}`, tally.unknown.length ? `not in the register: ${tally.unknown.slice(0, 20).join(", ")}${tally.unknown.length > 20 ? ` and ${tally.unknown.length - 20} more` : ""}` : ""].filter(Boolean).join("; ")
+        : "";
+      const allNotes = [notes.trim(), scanNote].filter(Boolean).join("\n").slice(0, 2000) || null;
+      return api("/api/stock-recon/counts", json("POST", { kind, stockClass: kind === "nait" ? null : stockClass, count, countedAt, notes: allNotes }));
     },
     onSuccess: () => { toast.success(kind === "nait" ? "NAIT count saved" : "Stocktake saved"); refresh(); onOpenChange(false); },
     onError: (e: Error) => toast.error(e.message),
   });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{kind === "nait" ? "NAIT count" : "Stocktake"}</DialogTitle>
           <DialogDescription>
@@ -363,6 +377,9 @@ function CountDialog({ open, onOpenChange, initialClass, kind }: {
               </select>
             </div>
           )}
+          {kind === "stocktake" && (scanning
+            ? <ScanCount stockClass={stockClass} onChange={scanned} />
+            : <Button type="button" variant="outline" size="sm" onClick={() => setScanning(true)}>Count by scanning tags</Button>)}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label htmlFor="count-head">{kind === "nait" ? "Animals in NAIT" : "Head counted"}</Label>

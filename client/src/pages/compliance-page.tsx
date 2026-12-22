@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Archive, FileText, FolderOpen, MapPin, Paperclip, Plus, Printer, Save, X } from 'lucide-react';
+import { AlertTriangle, Archive, ClipboardList, FileText, FolderOpen, GraduationCap, MapPin, Siren, Paperclip, Plus, Printer, Save, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useFarm } from '@/lib/farm-context';
 import { FARM_MAP_KEY } from '@/lib/farm-map';
 import { HazardFields } from '@/components/farm-map/SafetyPanels';
+import { TrainingTab } from '@/components/safety/TrainingTab';
+import { MeetingsTab } from '@/components/safety/MeetingsTab';
+import { EmergencyPlanPanel } from '@/components/safety/EmergencyPlanPanel';
 import {
   DOCUMENTS_KEY, HAZARD_CATEGORIES, HAZARD_STATUSES, HAZARDS_KEY, SAFETY_DOCUMENT_TYPES, hazardCategoryLabel, riskColour, riskText,
   safety, safetyDocumentLabel, type Hazard, type HazardInput,
@@ -41,6 +44,13 @@ const INCIDENT_STATUS_LABEL: Record<string, string> = { open: 'Open', investigat
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+// A link can open a tab: /app/safety?tab=training
+const TABS = ['hazards', 'incidents', 'documents', 'training', 'meetings', 'emergency', 'on-site'];
+const startTab = () => {
+  const tab = new URLSearchParams(window.location.search).get('tab');
+  return tab && TABS.includes(tab) ? tab : 'hazards';
+};
+
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { credentials: 'include', ...init });
   const body = await res.json().catch(() => ({}));
@@ -65,7 +75,7 @@ export default function CompliancePage() {
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold">Health &amp; safety</h1>
-          <p className="text-muted-foreground mt-1">The farm's hazards, incidents and safety documents</p>
+          <p className="text-muted-foreground mt-1">The farm's hazards, incidents, safety documents, training and meetings</p>
         </div>
         <div className="flex gap-2">
           <Button asChild variant="outline"><Link href="/app/farm-map"><MapPin className="h-4 w-4 mr-1" />Hazards on the map</Link></Button>
@@ -73,15 +83,21 @@ export default function CompliancePage() {
         </div>
       </div>
 
-      <Tabs defaultValue="hazards" className="w-full">
-        <TabsList className="grid w-full grid-cols-3">
+      <Tabs defaultValue={startTab()} className="w-full">
+        <TabsList className="flex flex-wrap h-auto w-full justify-start gap-1">
           <TabsTrigger value="hazards"><AlertTriangle className="h-4 w-4 mr-2" />Hazards ({openHazards})</TabsTrigger>
           <TabsTrigger value="incidents"><FileText className="h-4 w-4 mr-2" />Incidents ({openIncidents})</TabsTrigger>
           <TabsTrigger value="documents"><FolderOpen className="h-4 w-4 mr-2" />Documents</TabsTrigger>
+          <TabsTrigger value="training"><GraduationCap className="h-4 w-4 mr-2" />Training</TabsTrigger>
+          <TabsTrigger value="meetings"><ClipboardList className="h-4 w-4 mr-2" />Meetings</TabsTrigger>
+          <TabsTrigger value="emergency"><Siren className="h-4 w-4 mr-2" />Emergency plan</TabsTrigger>
         </TabsList>
         <TabsContent value="hazards" className="mt-6"><HazardRegister hazards={hazards} canManage={canManage} canReport={canReport} /></TabsContent>
         <TabsContent value="incidents" className="mt-6"><Incidents incidents={incidents} canManage={canManage} canReport={canReport} /></TabsContent>
         <TabsContent value="documents" className="mt-6"><Documents canManage={canManage} /></TabsContent>
+        <TabsContent value="training" className="mt-6"><TrainingTab canManage={canManage} /></TabsContent>
+        <TabsContent value="meetings" className="mt-6"><MeetingsTab canManage={canManage} /></TabsContent>
+        <TabsContent value="emergency" className="mt-6">{currentFarm && <EmergencyPlanPanel farmId={currentFarm.id} canManage={canManage} />}</TabsContent>
       </Tabs>
     </div>
   );

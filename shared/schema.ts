@@ -1095,6 +1095,7 @@ export const pastures = pgTable('pastures', {
   notes: text('notes'),
   // Geospatial mapping fields
   boundaries: jsonb('boundaries'), // GeoJSON polygon data for paddock boundaries
+  mapStyle: jsonb('map_style'), // Its own colours on the farm map (e.g. from Google My Maps); null = the paddocks layer's
   centerLatitude: numeric('center_latitude', { precision: 10, scale: 8 }),
   centerLongitude: numeric('center_longitude', { precision: 11, scale: 8 }),
   pastureType: varchar('pasture_type', { length: 50 }).default('pasture').notNull(), // 'pasture', 'crop', 'fallow', 'native'
@@ -1282,16 +1283,182 @@ export const naitRecords = pgTable('nait_records', {
 });
 
 // NAIT Queue (Pending submissions)
+// 12-month audit pack, saved when built, and the expiring read-only links shared with auditors
+// (build guide C5, migration 0048). Only the SHA-256 of a link's token is stored.
+export const auditPacks = pgTable('audit_packs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  periodFrom: date('period_from').notNull(),
+  periodTo: date('period_to').notNull(),
+  pack: jsonb('pack').notNull(),
+  buildMs: integer('build_ms').notNull(),
+  builtBy: uuid('built_by').references(() => users.id),
+  builtAt: timestamp('built_at').defaultNow().notNull(),
+});
+
+export const auditLinks = pgTable('audit_links', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  packId: uuid('pack_id').references(() => auditPacks.id, { onDelete: 'cascade' }).notNull(),
+  tokenHash: varchar('token_hash', { length: 64 }).notNull(),
+  label: varchar('label', { length: 200 }).notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+  revokedAt: timestamp('revoked_at'),
+  revokedBy: uuid('revoked_by').references(() => users.id),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const auditLinkViews = pgTable('audit_link_views', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  linkId: uuid('link_id').references(() => auditLinks.id, { onDelete: 'cascade' }).notNull(),
+  viewedAt: timestamp('viewed_at').defaultNow().notNull(),
+  what: varchar('what', { length: 80 }).notNull(),
+  ip: varchar('ip', { length: 64 }),
+  userAgent: varchar('user_agent', { length: 300 }),
+});
+
+// Farm environment plans and freshwater farm plans (build guide C4, migration 0049). The plan
+// follows its region's template (server/farm-plan-templates); its waterways and other freshwater
+// features are map features on the "Freshwater (farm plan)" layer.
+export const farmPlans = pgTable('farm_plans', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  templateKey: varchar('template_key', { length: 40 }).notNull(),
+  templateVersion: text('template_version').notNull(),
+  name: varchar('name', { length: 200 }).notNull(),
+  status: varchar('status', { length: 10 }).notNull().default('draft'), // draft / active / archived
+  details: jsonb('details').$type<Record<string, string>>().default(sql`'{}'::jsonb`).notNull(),
+  areas: jsonb('areas').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+  answers: jsonb('answers').$type<Record<string, { practices?: string[]; notes?: string }>>().default(sql`'{}'::jsonb`).notNull(),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const farmPlanUnits = pgTable('farm_plan_units', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  planId: uuid('plan_id').references(() => farmPlans.id, { onDelete: 'cascade' }).notNull(),
+  name: varchar('name', { length: 120 }).notNull(),
+  pastureIds: jsonb('pasture_ids').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+  landUse: varchar('land_use', { length: 120 }),
+  irrigated: boolean('irrigated').default(false).notNull(),
+  winterGrazing: boolean('winter_grazing').default(false).notNull(),
+  effluent: boolean('effluent').default(false).notNull(),
+  risks: jsonb('risks').$type<Record<string, string>>().default(sql`'{}'::jsonb`).notNull(),
+  strengths: text('strengths'),
+  weaknesses: text('weaknesses'),
+  notes: text('notes'),
+  sortOrder: integer('sort_order').default(0).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const farmPlanActions = pgTable('farm_plan_actions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  planId: uuid('plan_id').references(() => farmPlans.id, { onDelete: 'cascade' }).notNull(),
+  areaKey: varchar('area_key', { length: 40 }),
+  targetCode: varchar('target_code', { length: 10 }),
+  text: varchar('text', { length: 500 }).notNull(),
+  category: varchar('category', { length: 20 }),
+  existing: boolean('existing').default(false).notNull(),
+  unitIds: jsonb('unit_ids').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+  mapFeatureId: uuid('map_feature_id'),
+  dueDate: date('due_date'),
+  jobId: uuid('job_id').references(() => jobs.id, { onDelete: 'set null' }),
+  state: varchar('state', { length: 12 }).notNull().default('planned'), // planned / in_progress / done / cancelled
+  doneAt: timestamp('done_at'),
+  notes: text('notes'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ===== LAND AND PASTURE (build guide L3, L5; migration 0050) =====
+
+// A crop or regrassing plan for a paddock: planned, sown, harvested, then finished (back in the
+// grazing rotation). While it's in the ground the paddock is out of the rotation and the wedge.
+export const paddockCrops = pgTable('paddock_crops', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  pastureId: uuid('pasture_id').references(() => pastures.id).notNull(),
+  kind: varchar('kind', { length: 10 }).default('crop').notNull(), // crop | regrass
+  crop: varchar('crop', { length: 120 }).notNull(),
+  cultivar: varchar('cultivar', { length: 120 }),
+  plannedSowing: date('planned_sowing'),
+  sownOn: date('sown_on'),
+  seedRateKgHa: numeric('seed_rate_kg_ha', { precision: 8, scale: 2 }),
+  cultivation: varchar('cultivation', { length: 200 }),
+  status: varchar('status', { length: 10 }).default('planned').notNull(), // planned | sown | harvested | finished | cancelled
+  returnedOn: date('returned_on'),
+  notes: text('notes'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+export type PaddockCrop = typeof paddockCrops.$inferSelect;
+
+export const cropHarvests = pgTable('crop_harvests', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  cropId: uuid('crop_id').references(() => paddockCrops.id, { onDelete: 'cascade' }).notNull(),
+  harvestedOn: date('harvested_on').notNull(),
+  amount: numeric('amount', { precision: 10, scale: 2 }).notNull(),
+  unit: varchar('unit', { length: 6 }).notNull(), // bales | t DM
+  kgDmPerBale: numeric('kg_dm_per_bale', { precision: 8, scale: 1 }),
+  notes: text('notes'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// The spray, fertiliser and other jobs that go with a crop
+export const paddockCropJobs = pgTable('paddock_crop_jobs', {
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  cropId: uuid('crop_id').references(() => paddockCrops.id, { onDelete: 'cascade' }).notNull(),
+  jobId: uuid('job_id').references(() => jobs.id, { onDelete: 'cascade' }).notNull(),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.cropId, table.jobId] }),
+}));
+
+// A lab soil test for a paddock or a block of paddocks, with each result as the lab reports it
+export const soilTests = pgTable('soil_tests', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  pastureIds: jsonb('pasture_ids').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+  sampledOn: date('sampled_on').notNull(),
+  lab: varchar('lab', { length: 120 }),
+  labRef: varchar('lab_ref', { length: 120 }),
+  depthMm: integer('depth_mm'),
+  results: jsonb('results').$type<{ test: string; value: number; unit: string | null }[]>().default(sql`'[]'::jsonb`).notNull(),
+  source: varchar('source', { length: 10 }).default('entered').notNull(), // entered | imported
+  fileName: varchar('file_name', { length: 255 }),
+  notes: text('notes'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export const naitQueue = pgTable('nait_queue', {
   id: uuid('id').primaryKey().defaultRandom(),
   farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
   animalId: uuid('animal_id').references(() => animals.id),
-  actionType: varchar('action_type', { length: 50 }).notNull(), // 'register', 'transfer', 'death', etc.
+  actionType: varchar('action_type', { length: 50 }).notNull(), // shared/nait-rules.ts NAIT_ACTIONS (and older 'tag_change')
   payload: jsonb('payload').notNull(),
-  status: varchar('status', { length: 50 }).default('pending').notNull(),
+  status: varchar('status', { length: 50 }).default('pending').notNull(), // shared/nait-rules.ts NAIT_STATUSES
   attempts: integer('attempts').default(0).notNull(),
   lastAttempt: timestamp('last_attempt'),
   errorMessage: text('error_message'),
+  // Deadlines and sending (migration 0046, build guide C1)
+  eventDate: date('event_date'),
+  dueOn: date('due_on'), // the last day to do it
+  responsibleUserId: uuid('responsible_user_id').references(() => users.id),
+  exportedAt: timestamp('exported_at'),
+  exportBatchId: uuid('export_batch_id'),
+  sentAt: timestamp('sent_at'),
+  sentBy: uuid('sent_by').references(() => users.id),
+  confirmation: varchar('confirmation', { length: 200 }), // NAIT's reference
+  overdueNotifiedAt: timestamp('overdue_notified_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -1434,7 +1601,7 @@ export const tags = pgTable('tags', {
 export type Tag = typeof tags.$inferSelect;
 
 // Kinds of thing a tag or attachment can belong to
-export const TAGGABLE_TYPES = ['record', 'job', 'task', 'animal', 'chat_message', 'attachment', 'docket', 'hazard', 'safety_document', 'map_asset'] as const;
+export const TAGGABLE_TYPES = ['record', 'job', 'task', 'animal', 'chat_message', 'attachment', 'docket', 'hazard', 'safety_document', 'map_asset', 'training_record'] as const;
 export type TaggableType = typeof TAGGABLE_TYPES[number];
 
 export const taggings = pgTable('taggings', {
@@ -1573,7 +1740,8 @@ export const animalGroupMembers = pgTable('animal_group_members', {
 export const pastureMovements = pgTable('pasture_movements', {
   id: uuid('id').primaryKey().defaultRandom(),
   farmId: uuid('farm_id').references(() => farms.id), // filled from its parent by the database
-  animalId: uuid('animal_id').references(() => animals.id, { onDelete: 'cascade' }).notNull(),
+  // Empty on a mob's stay (migration 0044): the mob, its head count and class are kept instead
+  animalId: uuid('animal_id').references(() => animals.id, { onDelete: 'cascade' }),
   fromPastureId: uuid('from_pasture_id').references(() => pastures.id),
   toPastureId: uuid('to_pasture_id').references(() => pastures.id).notNull(),
   movedAt: timestamp('moved_at').defaultNow().notNull(),
@@ -1581,6 +1749,15 @@ export const pastureMovements = pgTable('pasture_movements', {
   reason: text('reason'),
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+  // Mob moves (build guide A4): the stay row has the mob and no animal; its animals' rows link to it
+  groupId: uuid('group_id').references(() => animalGroups.id),
+  stayId: uuid('stay_id'),
+  headCount: integer('head_count'),
+  stockClass: varchar('stock_class', { length: 80 }),
+  leftAt: timestamp('left_at'),
+  // A stay's covers (migration 0050), so a paddock grazed between walks still gives a growth rate (L1)
+  preGrazingCover: integer('pre_grazing_cover'),
+  postGrazingCover: integer('post_grazing_cover'),
 });
 
 // Pasture Health Records (Phase 5.3: Health Tracking History)
@@ -1855,6 +2032,19 @@ export const visitorSignIns = pgTable('visitor_sign_ins', {
   signatureData: text('signature_data'),
   photoConsent: boolean('photo_consent').default(false).notNull(),
   complianceVersion: varchar('compliance_version', { length: 20 }).default('1.0').notNull(),
+  // Check-in (migration 0052): where they're going, the hazards they acknowledged, induction and plan
+  destinationPastureId: uuid('destination_pasture_id'),
+  destinationNote: varchar('destination_note', { length: 255 }),
+  hazardsAcknowledged: jsonb('hazards_acknowledged').$type<{ id: string; title: string }[]>().default(sql`'[]'::jsonb`).notNull(),
+  hazardsAcknowledgedAt: timestamp('hazards_acknowledged_at'),
+  inductionCompleted: boolean('induction_completed').default(false).notNull(),
+  planShown: boolean('plan_shown').default(false).notNull(),
+  contractorId: uuid('contractor_id'),
+  isContractor: boolean('is_contractor').notNull().default(false),
+  checkInMethod: varchar('check_in_method', { length: 10 }).default('qr').notNull(),
+  expectedOutAt: timestamp('expected_out_at'),
+  reminderSentAt: timestamp('reminder_sent_at'),
+  notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -3223,106 +3413,6 @@ export type InsertForecast = z.infer<typeof insertForecastSchema>;
 export type ForecastData = typeof forecastData.$inferSelect;
 export type InsertForecastData = z.infer<typeof insertForecastDataSchema>;
 
-// ===== NZFAP COMPLIANCE (Phase 5) =====
-export const complianceStandards = pgTable('compliance_standards', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  code: varchar('code', { length: 50 }).notNull(), // NZFAP-001, etc.
-  title: varchar('title', { length: 200 }).notNull(),
-  description: text('description'),
-  category: varchar('category', { length: 100 }).notNull(), // animal_welfare, biosecurity, environment, etc.
-  requirementLevel: varchar('requirement_level', { length: 20 }).notNull(), // mandatory, recommended, best_practice
-  checkFrequency: varchar('check_frequency', { length: 20 }).notNull(), // daily, weekly, monthly, quarterly, annually
-  documentationRequired: boolean('documentation_required').default(false),
-  isActive: boolean('is_active').default(true),
-  lastUpdated: date('last_updated'),
-});
-
-export const complianceChecks = pgTable('compliance_checks', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
-  standardId: uuid('standard_id').references(() => complianceStandards.id),
-  checkDate: date('check_date').notNull(),
-  status: varchar('status', { length: 20 }).notNull(), // compliant, non_compliant, not_applicable, pending_review
-  score: numeric('score', { precision: 5, scale: 2 }), // 0-100
-  findings: text('findings'),
-  correctiveActions: text('corrective_actions'),
-  dueDate: date('due_date'),
-  completedDate: date('completed_date'),
-  checkedBy: uuid('checked_by').references(() => users.id),
-  evidence: text('evidence'), // JSON array of evidence documents/notes
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
-
-export const complianceAudits = pgTable('compliance_audits', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
-  auditType: varchar('audit_type', { length: 50 }).notNull(), // internal, external, nzfap
-  auditDate: date('audit_date').notNull(),
-  auditor: varchar('auditor', { length: 200 }),
-  overallScore: numeric('overall_score', { precision: 5, scale: 2 }),
-  status: varchar('status', { length: 20 }).notNull(), // scheduled, in_progress, completed, failed
-  findings: text('findings'),
-  recommendations: text('recommendations'),
-  nextAuditDate: date('next_audit_date'),
-  certificateIssued: boolean('certificate_issued').default(false),
-  certificateExpiry: date('certificate_expiry'),
-  createdBy: uuid('created_by').references(() => users.id),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
-
-export const complianceDocuments = pgTable('compliance_documents', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
-  title: varchar('title', { length: 200 }).notNull(),
-  description: text('description'),
-  documentType: varchar('document_type', { length: 50 }).notNull(), // policy, procedure, record, certificate
-  category: varchar('category', { length: 100 }).notNull(),
-  filePath: varchar('file_path', { length: 500 }),
-  fileSize: numeric('file_size', { precision: 10, scale: 0 }),
-  mimeType: varchar('mime_type', { length: 100 }),
-  version: varchar('version', { length: 20 }).default('1.0'),
-  expiryDate: date('expiry_date'),
-  isRequired: boolean('is_required').default(false),
-  isCurrent: boolean('is_current').default(true),
-  uploadedBy: uuid('uploaded_by').references(() => users.id),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
-
-export const insertComplianceStandardSchema = createInsertSchema(complianceStandards).omit({
-  id: true,
-});
-
-export const insertComplianceCheckSchema = createInsertSchema(complianceChecks).omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-});
-
-export const insertComplianceAuditSchema = createInsertSchema(complianceAudits).omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-});
-
-export const insertComplianceDocumentSchema = createInsertSchema(complianceDocuments).omit({
-  id: true,
-  createdAt: true,
-  updatedAt: true,
-});
-
-// NZFAP Compliance Types
-export type ComplianceStandard = typeof complianceStandards.$inferSelect;
-export type InsertComplianceStandard = z.infer<typeof insertComplianceStandardSchema>;
-export type ComplianceCheck = typeof complianceChecks.$inferSelect;
-export type InsertComplianceCheck = z.infer<typeof insertComplianceCheckSchema>;
-export type ComplianceAudit = typeof complianceAudits.$inferSelect;
-export type InsertComplianceAudit = z.infer<typeof insertComplianceAuditSchema>;
-export type ComplianceDocument = typeof complianceDocuments.$inferSelect;
-export type InsertComplianceDocument = z.infer<typeof insertComplianceDocumentSchema>;
-
 // ===== CHAT SYSTEM (Phase 7) =====
 
 // Channel context type enum
@@ -3615,6 +3705,7 @@ export const staffCertifications = pgTable('staff_certifications', {
   documentUrl: varchar('document_url', { length: 500 }),
   status: varchar('status', { length: 50 }).default('active'), // active, expired, pending_renewal
   reminderDays: integer('reminder_days').default(30), // Days before expiry to send reminder
+  competencyId: uuid('competency_id'), // the farm competency this training gives (migration 0052)
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -3641,8 +3732,31 @@ export const contractors = pgTable('contractors', {
   rating: integer('rating'), // 1-5 star rating
   notes: text('notes'),
   isActive: boolean('is_active').default(true).notNull(),
+  // P1 (migration 0053): their Pulse sign-in, and the pre-qualification form they fill in from an
+  // emailed link (only the link's SHA-256 is kept)
+  userId: uuid('user_id').references(() => users.id),
+  prequalTokenHash: varchar('prequal_token_hash', { length: 64 }),
+  prequalLinkExpiresAt: timestamp('prequal_link_expires_at'),
+  prequalLinkSentAt: timestamp('prequal_link_sent_at'),
+  prequalSubmittedAt: timestamp('prequal_submitted_at'),
+  prequalAnswers: jsonb('prequal_answers').$type<Record<string, string>>().default(sql`'{}'::jsonb`).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// What the farm asks of each kind of contractor before pre-qualifying them (P1, migration 0053)
+export const contractorRequirements = pgTable('contractor_requirements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  serviceType: varchar('service_type', { length: 100 }), // empty: every kind of contractor
+  kind: varchar('kind', { length: 10 }).notNull(), // document | question
+  label: varchar('label', { length: 200 }).notNull(),
+  documentType: varchar('document_type', { length: 100 }),
+  hasExpiry: boolean('has_expiry').default(true).notNull(),
+  required: boolean('required').default(true).notNull(),
+  sort: integer('sort').default(0).notNull(),
+  archivedAt: timestamp('archived_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
 // Contractor Documents (Required documents for pre-qualification)
@@ -3658,8 +3772,41 @@ export const contractorDocuments = pgTable('contractor_documents', {
   verifiedBy: uuid('verified_by').references(() => users.id),
   verifiedAt: timestamp('verified_at'),
   notes: text('notes'),
+  requirementId: uuid('requirement_id').references(() => contractorRequirements.id), // migration 0053
+  fromContractor: boolean('from_contractor').default(false).notNull(),
+  remindersSent: jsonb('reminders_sent').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// Outside people with a fixed area of the farm's records until an end date (P2, migration 0053)
+export const farmGuestAccess = pgTable('farm_guest_access', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  kind: varchar('kind', { length: 20 }).notNull(), // vet | accountant | auditor | consultant | family
+  endsOn: date('ends_on').notNull(),
+  invitedBy: uuid('invited_by').references(() => users.id),
+  revokedAt: timestamp('revoked_at'),
+  revokedBy: uuid('revoked_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// A vet's authorisation of a medicine's treatment plan (P2, migration 0053)
+export const vetAuthorisations = pgTable('vet_authorisations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  farmId: uuid('farm_id').references(() => farms.id).notNull().default(currentFarm),
+  productId: uuid('product_id').references(() => products.id).notNull(),
+  plan: text('plan').notNull(),
+  conditions: text('conditions'),
+  validUntil: date('valid_until').notNull(),
+  vetUserId: uuid('vet_user_id').references(() => users.id).notNull(),
+  vetName: varchar('vet_name', { length: 255 }).notNull(),
+  vetRegistration: varchar('vet_registration', { length: 40 }),
+  authorisedAt: timestamp('authorised_at').defaultNow().notNull(),
+  revokedAt: timestamp('revoked_at'),
+  revokedBy: uuid('revoked_by').references(() => users.id),
 });
 
 // Roster Entry Status Enum
@@ -4129,6 +4276,8 @@ export const jobs = pgTable('jobs', {
   mapFeatureId: uuid('map_feature_id'),
   equipmentId: uuid('equipment_id').references(() => equipment.id, { onDelete: 'set null' }),
   overdueNotifiedAt: timestamp('overdue_notified_at'),
+  // A competency the farm says this job needs (safety_competencies, migration 0052)
+  requiredCompetencyId: uuid('required_competency_id'),
   
   // Timestamps
   createdAt: timestamp('created_at').defaultNow().notNull(),

@@ -33,6 +33,29 @@ const KML = `<?xml version="1.0" encoding="UTF-8"?>
 <Placemark><name>Race</name><LineString><coordinates>175.3001,-37.8005,0 175.3081,-37.8005,0</coordinates></LineString></Placemark>
 </Document></kml>`;
 
+// ----- A Google My Maps export: layers (folders) and the colours each shape was drawn in (fictional) -----
+// My Maps writes each style as a StyleMap (normal and highlight) over two Styles, with KML colours as aabbggrr
+const MY_MAPS_KML = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>TEST farm</name>
+<Style id="poly-1A237E-1200-77-normal"><LineStyle><color>ff7e231a</color><width>1.2</width></LineStyle><PolyStyle><color>4d7e231a</color><fill>1</fill><outline>1</outline></PolyStyle></Style>
+<Style id="poly-1A237E-1200-77-highlight"><LineStyle><color>ff7e231a</color><width>1.8</width></LineStyle><PolyStyle><color>997e231a</color><fill>1</fill><outline>1</outline></PolyStyle></Style>
+<StyleMap id="poly-1A237E-1200-77"><Pair><key>normal</key><styleUrl>#poly-1A237E-1200-77-normal</styleUrl></Pair><Pair><key>highlight</key><styleUrl>#poly-1A237E-1200-77-highlight</styleUrl></Pair></StyleMap>
+<Style id="line-E65100-3000-normal"><LineStyle><color>ff0051e6</color><width>3</width></LineStyle></Style>
+<StyleMap id="line-E65100-3000"><Pair><key>normal</key><styleUrl>#line-E65100-3000-normal</styleUrl></Pair></StyleMap>
+<Style id="icon-1899-0288D1-normal"><IconStyle><color>ffd18802</color><scale>1</scale><Icon><href>https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png</href></Icon></IconStyle></Style>
+<StyleMap id="icon-1899-0288D1"><Pair><key>normal</key><styleUrl>#icon-1899-0288D1-normal</styleUrl></Pair></StyleMap>
+<Folder><name>Paddocks</name>
+<Placemark><name>Paddock 1</name><styleUrl>#poly-1A237E-1200-77</styleUrl><Polygon><outerBoundaryIs><LinearRing><tessellate>1</tessellate><coordinates>${kmlCoords(KML_P1)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+</Folder>
+<Folder><name>TEST Races</name>
+<Placemark><name>Main race</name><styleUrl>#line-E65100-3000</styleUrl><LineString><tessellate>1</tessellate><coordinates>175.3001,-37.8005,0 175.3081,-37.8005,0</coordinates></LineString></Placemark>
+</Folder>
+<Folder><name>TEST Troughs</name>
+<Placemark><name>Trough 1</name><styleUrl>#icon-1899-0288D1</styleUrl><Point><coordinates>175.3021,-37.7991,0</coordinates></Point></Placemark>
+<Placemark><name>Trough 2</name><styleUrl>#icon-1899-0288D1</styleUrl><Point><coordinates>175.3061,-37.7991,0</coordinates></Point></Placemark>
+</Folder>
+</Document></kml>`;
+
 // ----- A zipped shapefile in NZTM2000 (EPSG:2193), written here -----
 const NZTM_PRJ = 'PROJCS["NZGD_2000_New_Zealand_Transverse_Mercator",GEOGCS["GCS_NZGD_2000",DATUM["D_NZGD_2000",SPHEROID["GRS_1980",6378137.0,298.257222101]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",1600000.0],PARAMETER["False_Northing",10000000.0],PARAMETER["Central_Meridian",173.0],PARAMETER["Scale_Factor",0.9996],PARAMETER["Latitude_Of_Origin",0.0],UNIT["Meter",1.0]]';
 // Rectangles in metres: [east, north, width, height] -> planar areas 7.5 ha and 4 ha
@@ -208,5 +231,48 @@ describe.skipIf(!live)('importing an existing farm map', () => {
     expect(r.body.skipped).toHaveLength(1);
     const n = await one(sql`SELECT count(*)::int AS n FROM paddock_boundaries WHERE pasture_id = ${paddock2}`);
     expect(n.n).toBe(1);
+  }, 60_000);
+  it('keeps Google My Maps layers and the colours shapes and paddocks were drawn in', async () => {
+    const file = await parseMapFile('TEST farm.kml', new TextEncoder().encode(MY_MAPS_KML).buffer as ArrayBuffer, parseXml);
+    expect(file.groups).toEqual(['Paddocks', 'TEST Races', 'TEST Troughs']);
+    expect(file.items.map(i => [i.group, i.name])).toEqual([['Paddocks', 'Paddock 1'], ['TEST Races', 'Main race'], ['TEST Troughs', 'Trough 1'], ['TEST Troughs', 'Trough 2']]);
+    // The normal style of each StyleMap, colours turned from KML's aabbggrr into #rrggbb
+    expect(file.items[0].style).toEqual({ color: '#1a237e', weight: 1.2, opacity: 1, fillColor: '#1a237e', fillOpacity: 0x4d / 255 });
+    expect(file.items[1].style).toEqual({ color: '#e65100', weight: 3, opacity: 1 });
+    expect(file.items[2].style).toEqual({ color: '#0288d1', fillColor: '#0288d1' });
+    // Style fields aren't offered as name fields
+    expect(file.fields).toEqual(['name']);
+
+    // The races layer goes onto a new layer of its own, keeping its colour
+    const layer = await request(app).post('/api/farm-map/layers').set(as(owner)).send({ name: 'TEST Races', color: '#e65100' });
+    expect(layer.status, JSON.stringify(layer.body)).toBe(201);
+    const r = await request(app).post('/api/farm-map/import').set(as(owner)).send({ as: 'layer', layerId: layer.body.id, items: [file.items[1]].map(i => ({ geometry: i.geometry, name: i.name, style: i.style })) });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ created: 1, skipped: [] });
+    const saved = await one(sql`SELECT name, kind, properties FROM map_features WHERE farm_id = ${farmId} AND layer_id = ${layer.body.id}`);
+    expect(saved).toEqual({ name: 'Main race', kind: 'line', properties: { style: { color: '#e65100', weight: 3, opacity: 1 } } });
+
+    // A style that isn't colours and numbers is refused
+    const bad = await request(app).post('/api/farm-map/import').set(as(owner)).send({ as: 'layer', layerId: layer.body.id, items: [{ geometry: file.items[1].geometry, style: { color: 'red;background:url(x)' } }] });
+    expect(bad.status).toBe(400);
+
+    // The paddocks layer goes in as paddocks, each keeping its own colours
+    const pdk = { ...file.items[0], name: 'TEST My Maps paddock' };
+    const p = await request(app).post('/api/farm-map/import').set(as(owner)).send({ as: 'paddocks', items: [{ geometry: pdk.geometry, name: pdk.name, style: pdk.style }] });
+    expect(p.status, JSON.stringify(p.body)).toBe(200);
+    const id = p.body.saved[0].id;
+    const state = await request(app).get('/api/farm-map').set(as(owner));
+    expect(state.body.paddocks.find((x: any) => x.id === id).mapStyle).toEqual(pdk.style);
+
+    // The farmer can change it, or go back to the paddocks layer's colour; nothing else is accepted
+    const set = await request(app).patch(`/api/farm-map/paddocks/${id}`).set(as(owner)).send({ mapStyle: { color: '#2f7d32', fillColor: '#2f7d32', fillOpacity: 0.3 } });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect((await one(sql`SELECT name, map_style FROM pastures WHERE id = ${id}`))).toEqual({ name: 'TEST My Maps paddock', map_style: { color: '#2f7d32', fillColor: '#2f7d32', fillOpacity: 0.3 } });
+    expect((await request(app).patch(`/api/farm-map/paddocks/${id}`).set(as(owner)).send({ mapStyle: { fillColor: 'green' } })).status).toBe(400);
+    expect((await request(app).patch(`/api/farm-map/paddocks/${id}`).set(as(owner)).send({ mapStyle: null })).status).toBe(200);
+    expect((await one(sql`SELECT map_style FROM pastures WHERE id = ${id}`)).map_style).toBeNull();
+    // Another farm can't colour this farm's paddock
+    await request(app).patch(`/api/farm-map/paddocks/${id}`).set(as(other)).send({ mapStyle: { color: '#000000' } });
+    expect((await one(sql`SELECT map_style FROM pastures WHERE id = ${id}`)).map_style).toBeNull();
   }, 60_000);
 });

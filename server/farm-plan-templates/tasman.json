@@ -1,0 +1,20 @@
+{
+  "extends": "national",
+  "key": "tasman",
+  "region": "Tasman",
+  "council": "Tasman District Council",
+  "councilUrl": "https://www.tasman.govt.nz/my-region/tasman-rural-hub-2/freshwater-farm-plans",
+  "title": "Freshwater farm plan",
+  "checkedOn": "2026-12-16",
+  "status": "Tasman District Council says the freshwater farm plan rollout is paused while the Government improves the framework; the regulations do not yet apply in Tasman.",
+  "councilPageRead": true,
+  "notes": [],
+  "sources": [
+    {
+      "title": "Freshwater Farm Plans",
+      "publisher": "Tasman District Council",
+      "url": "https://www.tasman.govt.nz/my-region/tasman-rural-hub-2/freshwater-farm-plans",
+      "version": "Read on 16 December 2026"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "extends": "national",
+  "key": "northland",
+  "region": "Northland",
+  "council": "Northland Regional Council",
+  "councilUrl": "https://www.nrc.govt.nz/environment/farm-management/freshwater-farm-plans/",
+  "title": "Freshwater farm plan",
+  "checkedOn": "2026-12-16",
+  "status": "Northland Regional Council says the Government is changing the freshwater farm plan regulations, and it will tell farm operators the rollout schedule for Northland once the changes are confirmed.",
+  "councilPageRead": true,
+  "notes": [
+    "Northland Regional Council publishes catchment context, challenges and values (CCCV) resources and a Te Taitokerau CCCV viewer on its freshwater farm plans page."
+  ],
+  "sources": [
+    {
+      "title": "Freshwater farm plans",
+      "publisher": "Northland Regional Council",
+      "url": "https://www.nrc.govt.nz/environment/farm-management/freshwater-farm-plans/",
+      "version": "Read on 16 December 2026"
+    }
+  ]
+}

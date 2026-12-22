@@ -5,6 +5,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { CompetencyField } from "@/components/safety/CompetencyField";
+import { showCompetencyWarnings } from "@/lib/safety-people";
+import { JOB_CATEGORIES } from "@shared/safety";
 
 export interface EditableJob {
   id: string;
@@ -18,6 +21,7 @@ export interface EditableJob {
   startDate: string;
   startTime: string;
   endDate?: string | null;
+  requiredCompetencyId?: string | null;
 }
 
 interface Props {
@@ -29,7 +33,7 @@ interface Props {
 }
 
 const selectClass = "h-9 w-full rounded-md border bg-background px-2 text-sm";
-const CATEGORIES = [["general", "General"], ["feeding", "Feeding"], ["health", "Health check"], ["maintenance", "Maintenance"], ["breeding", "Breeding"], ["milking", "Milking"]];
+const CATEGORIES = JOB_CATEGORIES.map(c => [c.key, c.label] as const);
 
 /**
  * Change a job after it's been set: who's on it, when, where and what (owners and managers)
@@ -62,12 +66,14 @@ export function EditJobDialog({ job, people, paddocks, onOpenChange, onSaved }: 
           startDate: form.startDate,
           startTime: form.startTime || undefined,
           endDate: form.endDate || null,
+          requiredCompetencyId: form.requiredCompetencyId || null,
         }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body?.details?.[0]?.message ?? body?.error ?? "Couldn't save the job");
       const added = form.assignedTo.filter(id => !job!.assignedTo.includes(id)).length;
       toast.success(added > 0 ? `Job saved. ${added === 1 ? "The new person has" : "The new people have"} been told.` : "Job saved");
+      showCompetencyWarnings(body);
       onSaved(body);
       onOpenChange(false);
     } catch (e: any) {
@@ -140,6 +146,8 @@ export function EditJobDialog({ job, people, paddocks, onOpenChange, onSaved }: 
                 </select>
               </div>
             </div>
+            <CompetencyField id="edit-competency" value={form.requiredCompetencyId} onChange={v => set("requiredCompetencyId", v)}
+              category={form.category} assignedTo={form.assignedTo} />
             <div className="space-y-1">
               <Label htmlFor="edit-location">Where (description)</Label>
               <Input id="edit-location" value={form.location} onChange={e => set("location", e.target.value)} />

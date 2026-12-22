@@ -1,0 +1,22 @@
+{
+  "extends": "national",
+  "key": "otago",
+  "region": "Otago",
+  "council": "Otago Regional Council",
+  "councilUrl": "https://www.orc.govt.nz/consents-and-compliance/the-farmers-guide/freshwater-farm-plans",
+  "title": "Freshwater farm plan",
+  "checkedOn": "2026-12-16",
+  "status": "Otago Regional Council's page says the Government paused the freshwater farm plan rollout on 3 September 2024 to allow changes to the system.",
+  "councilPageRead": true,
+  "notes": [
+    "Otago's farmers' guide also covers intensive winter grazing, stock access to water, the synthetic nitrogen fertiliser cap and wetland management."
+  ],
+  "sources": [
+    {
+      "title": "Freshwater Farm Plans",
+      "publisher": "Otago Regional Council",
+      "url": "https://www.orc.govt.nz/consents-and-compliance/the-farmers-guide/freshwater-farm-plans",
+      "version": "Read on 16 December 2026"
+    }
+  ]
+}

@@ -27,6 +27,15 @@ import { DASHBOARD_LAYERS, dashboardLayer } from '../domain/map-dashboard';
 
 // /api/farm-map - the farm map: paddock boundaries, layers, drawn features and saved views.
 // Everyone on the farm can see it and save views; owners and managers change the map.
+// The colours a shape or paddock is drawn in on the map (e.g. as it was drawn in Google My Maps)
+const shapeStyle = z.object({
+  color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+  weight: z.number().positive().max(12).optional(),
+  opacity: z.number().min(0).max(1).optional(),
+  fillColor: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+  fillOpacity: z.number().min(0).max(1).optional(),
+}).strict();
+
 const router = Router();
 router.use(requireFarm);
 
@@ -228,7 +237,7 @@ router.put('/paddocks/:id/boundary', route(async (req, res) => {
 router.patch('/paddocks/:id', route(async (req, res) => {
   await requireManager(req);
   const id = uuid.parse(req.params.id);
-  const input = z.object({ name: name.optional(), paddockNumber: z.number().int().min(0).max(100000).nullable().optional() }).parse(req.body);
+  const input = z.object({ name: name.optional(), paddockNumber: z.number().int().min(0).max(100000).nullable().optional(), mapStyle: shapeStyle.nullable().optional() }).parse(req.body);
   const { farmId, userId } = ctx(req);
   await updatePaddockDetails(farmId, userId, id, input);
   res.json({ ok: true });
@@ -376,6 +385,8 @@ router.post('/import', route(async (req, res) => {
       name: z.string().max(200).optional().nullable(),
       paddockNumber: z.number().int().optional().nullable(),
       pastureId: uuid.optional().nullable(),
+      // The colours it was drawn with (e.g. in Google My Maps), kept on shapes imported onto a layer
+      style: shapeStyle.optional().nullable(),
     })).min(1).max(500),
   }).refine(v => v.as === 'paddocks' || !!v.layerId, { message: 'Choose a layer to import into' }).parse(req.body);
   const { farmId, userId } = ctx(req);

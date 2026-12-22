@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { currentSeason, previousSeasons } from "@/components/records/SeasonPanel";
 import { openEditRecord, openNewRecord } from "@/components/records/RecordFab";
 import type { RecordType } from "@/lib/records";
+import { AuditPackPanel } from "@/components/compliance/AuditPackPanel";
 
 type Status = "ok" | "attention" | "missing";
 type Fix =
@@ -198,6 +199,8 @@ export default function CompliancePackPage() {
           </Button>
         ))}
       </section>
+
+      <AuditPackPanel />
 
       {isLoading && <p className="text-sm text-muted-foreground">Checking your records…</p>}
       {error && <p className="text-sm text-red-700">{(error as Error).message}</p>}

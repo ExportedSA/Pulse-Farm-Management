@@ -2,6 +2,11 @@ const CACHE_NAME = 'pulse-farm-v2.0.0';
 // v2.1.0: drops the page shell older workers kept serving after a deploy
 const STATIC_CACHE = 'pulse-static-v2.1.0';
 const DATA_CACHE = 'pulse-data-v2.0.0';
+// The app's built files (/assets/<name>-<hash>.js and .css), kept as they load so Pulse opens
+// with no signal: the emergency plan has to (build guide S2). A build's files never change under
+// the same name, so a kept copy is never out of date; the oldest are let go past ASSET_LIMIT.
+const ASSET_CACHE = 'pulse-assets-v1';
+const ASSET_LIMIT = 300;
 
 // Files to cache for offline functionality
 const STATIC_FILES = [
@@ -26,7 +31,6 @@ const CACHEABLE_PATTERNS = [
   /^\/api\/integrations\/lic/,
   /^\/api\/integrations\/fonterra/,
   /^\/api\/benchmarking/,
-  /^\/api\/nzfap/,
   /^\/api\/groups/,
 ];
 
@@ -61,7 +65,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
-          if (cacheName !== STATIC_CACHE && cacheName !== DATA_CACHE) {
+          if (cacheName !== STATIC_CACHE && cacheName !== DATA_CACHE && cacheName !== ASSET_CACHE) {
             console.log('Service Worker: Deleting old cache', cacheName);
             return caches.delete(cacheName);
           }
@@ -93,6 +97,12 @@ self.addEventListener('fetch', (event) => {
   // after. The copy kept here is only for when there's no connection.
   if (url.origin === self.location.origin && request.mode === 'navigate') {
     event.respondWith(handlePageRequest(request));
+    return;
+  }
+
+  // The app's built files: the kept copy first, else fetched and kept
+  if (url.origin === self.location.origin && url.pathname.startsWith('/assets/')) {
+    event.respondWith(handleAssetRequest(request));
     return;
   }
 
@@ -128,6 +138,20 @@ async function handlePageRequest(request) {
     const cache = await caches.open(STATIC_CACHE);
     return (await cache.match('/')) || (await cache.match('/offline.html')) || Response.error();
   }
+}
+
+async function handleAssetRequest(request) {
+  const cache = await caches.open(ASSET_CACHE);
+  const kept = await cache.match(request);
+  if (kept) return kept;
+  const response = await fetch(request);
+  if (response.ok && response.type === 'basic') {
+    await cache.put(request, response.clone());
+    const keys = await cache.keys();
+    // Oldest first: let go of earlier builds' files
+    for (const key of keys.slice(0, Math.max(0, keys.length - ASSET_LIMIT))) await cache.delete(key);
+  }
+  return response;
 }
 
 // Handle API requests with offline support
@@ -198,15 +222,6 @@ async function getOfflineResponse(request) {
         headers: { 'Content-Type': 'application/json' }
       });
     }
-  }
-  
-  // NZFAP standards offline response
-  if (url.pathname === '/api/nzfap/standards') {
-    const cachedData = await getOfflineData('nzfapStandards');
-    return new Response(JSON.stringify(cachedData), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' }
-    });
   }
   
   // Default offline response

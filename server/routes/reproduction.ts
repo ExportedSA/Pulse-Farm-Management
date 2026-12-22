@@ -1,13 +1,21 @@
 // Reproduction Management API Routes
 import { Router, type Request, type Response } from "express";
 import { storage } from "../storage";
-import { 
+import { getFarmId } from "../middleware/auth";
+import { syncNaitQueue } from "../domain/nait";
+import {
   insertBullSchema, insertBreedingRecordSchema, insertCalvingRecordSchema,
-  insertLactationRecordSchema, insertHeatRecordSchema 
+  insertLactationRecordSchema, insertHeatRecordSchema
 } from "@shared/schema";
 import { z } from "zod";
 
 const router = Router();
+
+// A calf born here owes NAIT a registration (C1): the queue is brought up to date after a calving is saved
+const queueNait = (req: Request) => {
+  const farmId = getFarmId(req);
+  return farmId ? syncNaitQueue(farmId).catch(error => console.error("Failed to update the NAIT queue:", error)) : undefined;
+};
 
 // ===== BULLS =====
 
@@ -254,6 +262,7 @@ router.post("/calving", async (req: Request, res: Response) => {
     }
 
     const record = await storage.createCalvingRecord(validatedData);
+    await queueNait(req);
     res.status(201).json(record);
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -273,6 +282,7 @@ router.put("/calving/:id", async (req: Request, res: Response) => {
     }
     const validatedData = insertCalvingRecordSchema.partial().parse(req.body);
     const record = await storage.updateCalvingRecord(req.params.id, validatedData);
+    await queueNait(req);
     res.json(record);
   } catch (error) {
     if (error instanceof z.ZodError) {

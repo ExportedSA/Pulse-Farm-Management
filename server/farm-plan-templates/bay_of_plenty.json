@@ -1,0 +1,22 @@
+{
+  "extends": "national",
+  "key": "bay_of_plenty",
+  "region": "Bay of Plenty",
+  "council": "Bay of Plenty Regional Council (Toi Moana)",
+  "councilUrl": "https://www.boprc.govt.nz/environment/land-and-farm-hub/freshwater-farm-plans/",
+  "title": "Freshwater farm plan",
+  "checkedOn": "2026-12-16",
+  "status": "Bay of Plenty Regional Council (October 2026 update) says the Government has paused the freshwater farm plan rollout while legislation changes are considered; farmers should keep managing on-farm risks but are not currently required to provide assurance under the national system.",
+  "councilPageRead": true,
+  "notes": [
+    "Existing regional plan rules still apply, including Lake Rotorua nutrient rules (Plan Change 10) for farms in that catchment."
+  ],
+  "sources": [
+    {
+      "title": "Freshwater Farm Plans",
+      "publisher": "Bay of Plenty Regional Council (Toi Moana)",
+      "url": "https://www.boprc.govt.nz/environment/land-and-farm-hub/freshwater-farm-plans/",
+      "version": "Read on 16 December 2026"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "extends": "national",
+  "key": "auckland",
+  "region": "Auckland",
+  "council": "Auckland Council",
+  "councilUrl": "https://www.aucklandcouncil.govt.nz/en/environment/looking-after-aucklands-water/water-strategy-policy-standards/freshwater-management-policy-standards/freshwater-farm-plans.html",
+  "title": "Freshwater farm plan",
+  "checkedOn": "2026-12-16",
+  "status": "Auckland Council's freshwater farm plans page could not be opened when this template was checked. Nationally the rollout is paused until the changed regulations are finalised (Ministry for the Environment). Check the council's page for its current position.",
+  "councilPageRead": false,
+  "notes": [],
+  "sources": [
+    {
+      "title": "Freshwater farm plans",
+      "publisher": "Auckland Council",
+      "url": "https://www.aucklandcouncil.govt.nz/en/environment/looking-after-aucklands-water/water-strategy-policy-standards/freshwater-management-policy-standards/freshwater-farm-plans.html",
+      "version": "Could not be opened on 16 December 2026"
+    }
+  ]
+}

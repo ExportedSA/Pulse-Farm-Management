@@ -16,9 +16,10 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { ScanToAdd } from "@/components/animals/ScanToAdd";
 
 type Lane = "LEFT" | "RIGHT" | "STRAIGHT";
-type Condition = "milk_withholding" | "dose_due" | "in_group" | "heat" | "cow_numbers";
+type Condition = "milk_withholding" | "dose_due" | "in_group" | "heat" | "cow_numbers" | "mating" | "vet_check" | "dry_off" | "lameness";
 type Rule = {
   id: string; name: string; lane: Lane; priority: number; enabled: boolean; conditionType: Condition;
   groupId: string | null; withinHours: number | null; cowNumbers: string[] | null;
@@ -49,8 +50,21 @@ const CONDITIONS: { value: Condition; label: string }[] = [
   { value: "dose_due", label: "A treatment dose is due" },
   { value: "in_group", label: "In a group or mob" },
   { value: "heat", label: "Heat recorded recently" },
+  { value: "mating", label: "Mated recently" },
+  { value: "vet_check", label: "On a vet visit" },
+  { value: "dry_off", label: "Drying off" },
+  { value: "lameness", label: "Treated for lameness" },
   { value: "cow_numbers", label: "Listed cow numbers" },
 ];
+// What the hours mean for each condition that uses them
+const HOURS_LABEL: Partial<Record<Condition, string>> = {
+  dose_due: "Dose due within (hours)",
+  heat: "Heat in the last (hours)",
+  mating: "Mated in the last (hours)",
+  vet_check: "Vet visit within the next (hours)",
+  dry_off: "Drying off within the next (hours)",
+  lameness: "Treated in the last (hours), or still on treatment",
+};
 const laneLabel = (l: string | null) => LANES.find(x => x.value === l)?.label ?? l ?? "";
 
 // "403: {"error":"..."}" from apiRequest -> the server's reason
@@ -86,6 +100,10 @@ function describeRule(r: Rule, groups: Group[]) {
     case "dose_due": return `Treatment dose due within ${r.withinHours} h`;
     case "in_group": return `In ${groups.find(g => g.id === r.groupId)?.name ?? "a group"}`;
     case "heat": return `Heat recorded in the last ${r.withinHours} h`;
+    case "mating": return `Mated in the last ${r.withinHours} h`;
+    case "vet_check": return `On a vet visit in the next ${r.withinHours} h`;
+    case "dry_off": return `Drying off in the next ${r.withinHours} h`;
+    case "lameness": return `Lameness treatment in the last ${r.withinHours} h, or still on it`;
     case "cow_numbers": {
       const list = r.cowNumbers ?? [];
       return `Cows ${list.slice(0, 8).join(", ")}${list.length > 8 ? ` and ${list.length - 8} more` : ""}`;
@@ -224,9 +242,9 @@ export function DraftRulesPanel() {
                 </Select>
               </div>
             )}
-            {(form.conditionType === "dose_due" || form.conditionType === "heat") && (
+            {HOURS_LABEL[form.conditionType] && (
               <div className="grid gap-2">
-                <Label htmlFor="rule-hours">{form.conditionType === "heat" ? "Heat in the last (hours)" : "Dose due within (hours)"}</Label>
+                <Label htmlFor="rule-hours">{HOURS_LABEL[form.conditionType]}</Label>
                 <Input id="rule-hours" type="number" min={1} max={720} value={form.withinHours}
                   onChange={e => setForm({ ...form, withinHours: e.target.value })} />
               </div>
@@ -236,6 +254,14 @@ export function DraftRulesPanel() {
                 <Label htmlFor="rule-cows">Cow numbers</Label>
                 <Textarea id="rule-cows" value={form.cowNumbers} onChange={e => setForm({ ...form, cowNumbers: e.target.value })}
                   placeholder="Separate with spaces, commas or new lines" />
+                {/* A scanned tag adds the cow's number (build guide A1) */}
+                <ScanToAdd id="rule-scan" label="Or scan tags" onAnimal={a => {
+                  if (!a.visualId) { toast.error(`${a.label} has no cow number to draft by`); return; }
+                  setForm(f => {
+                    const have = f.cowNumbers.split(/[\s,]+/).filter(Boolean);
+                    return have.includes(a.visualId!) ? f : { ...f, cowNumbers: [...have, a.visualId!].join(", ") };
+                  });
+                }} />
               </div>
             )}
             <div className="grid grid-cols-2 gap-4">

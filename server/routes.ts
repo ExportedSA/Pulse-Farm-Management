@@ -20,8 +20,16 @@ import groupsRouter from "./routes/groups";
 import { hardwareRouter } from "./routes/hardware";
 import chatRouter from "./routes/chat";
 import complianceRouter from "./routes/compliance";
+import safetyRouter from "./routes/safety";
+import checkInRouter from "./routes/check-in";
+import { contractorFormRouter } from "./routes/contractor-form";
+import { guestAccessRouter, vetAuthorisationsRouter } from "./routes/guest-access";
+import { guestGuard } from "./middleware/guest-access";
 import jobsRouter from "./routes/jobs";
 import visitorRouter from "./visitor-routes";
+import { auditPacksRouter, auditShareRouter } from "./routes/audit-packs";
+import { farmPlanRouter } from "./routes/farm-plan";
+import { landRouter } from "./routes/land";
 import vehicleRouter from "./vehicle-routes";
 import mapRouter from "./map-routes";
 import rosterRouter from "./routes/roster";
@@ -29,7 +37,6 @@ import animalsRouter from "./routes/animals";
 import farmEquipmentRouter from "./routes/farmEquipment";
 import summaryRouter from "./routes/summary";
 import budgetingRouter from "./budgeting-routes";
-import nzfapRouter from "./nzfap-routes";
 import weatherRouter from "./weather-routes";
 import staffRouter from "./routes/staff";
 import contractorsRouter from "./routes/contractors";
@@ -67,16 +74,25 @@ import { requestReceipts } from "./middleware/request-receipts";
 import { auditRouter } from "./routes/audit";
 import recordsRouter from "./routes/records";
 import stockReconRouter from "./routes/stock-recon";
+// Performance and cull ranking (build guide X4)
+import cowRankingRouter from "./routes/cow-ranking";
+// The weekly farm report (build guide X5)
+import weeklyReportsRouter from "./routes/weekly-reports";
+// Satellite pasture layer (build guide X2)
+import satelliteRouter from "./routes/satellite";
+// Pulse's assistant: notes to draft records, questions from the records (build guide X3)
+import assistantRouter from "./routes/assistant";
 import paddockMapRouter from "./routes/paddock-map";
 import healthReportsRouter from "./routes/health-reports";
 import farmMapRouter from "./routes/farm-map";
+import mobMovesRouter from "./routes/mob-moves";
+import animalEventsRouter from "./routes/animal-events";
 import { catalogueRouter, applicationsRouter, docketsRouter, restrictionsRouter, activityReportsRouter } from "./routes/applications";
 import { tagsRouter, attachmentsRouter, searchRouter } from "./routes/farm-data";
 import animalTagsRouter from "./routes/animal-tags";
 // Phase overlay routes
 import milkRouter from "./milk-routes";
 import financialRouter from "./financial-routes";
-import naitCoreRouter from "./routes/nait.core";
 import { z } from "zod";
 import {
   insertUserSchema,
@@ -95,9 +111,10 @@ import {
   insertAlertSchema,
 } from "@shared/schema";
 
-// API paths open without signing in: signing in, health checks, and a visitor signing in at
-// the farm gate by QR code
-const PUBLIC_API = [/^\/auth(\/|$)/, /^\/health(\/db)?$/, /^\/visitor\/(qr|signin|signout)\//, /^\/billing\/webhook$/];
+// API paths open without signing in: signing in, health checks, a visitor signing in at the farm
+// gate by QR code, and an auditor opening a shared audit pack (read-only, logged; routes/audit-packs.ts)
+const PUBLIC_API = [/^\/auth(\/|$)/, /^\/health(\/db)?$/, /^\/visitor\/(qr|signin|signout|checkin)\//, /^\/billing\/webhook$/, /^\/audit-share\//,
+  /^\/contractor-form\//];
 
 // The farm a request works in: the one in the user's token, while they're still an active
 // member of it. Checked at most once a minute per user and farm.
@@ -160,6 +177,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // the user's farm (row-level security), so no route can read or change another farm's rows
   app.use("/api", (req, res, next) => PUBLIC_API.some(p => p.test(req.path)) ? next() : requireAuth(req as any, res, next));
   app.use("/api", farmDbContext(memberFarm));
+  // Outside people (vet, accountant...) reach only their area until their end date; every view is logged (P2)
+  app.use("/api", guestGuard);
   // A farm whose trial or subscription has ended is read-only (billing)
   app.use("/api", readOnlyWhenLapsed);
   // Every successful change to a farm's data is recorded in its activity log (middleware/audit.ts)
@@ -204,9 +223,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ===== FARM RECORDS, TAGS, ATTACHMENTS & SEARCH =====
   app.use("/api/records", requireAuth, recordsRouter);
   app.use("/api/stock-recon", requireAuth, stockReconRouter);
+  app.use("/api/cow-ranking", requireAuth, cowRankingRouter);
+  app.use("/api/weekly-reports", requireAuth, weeklyReportsRouter);
+  app.use("/api/satellite", requireAuth, satelliteRouter);
+  app.use("/api/assistant", requireAuth, assistantRouter);
   app.use("/api/paddock-map", requireAuth, paddockMapRouter);
   app.use("/api/health-reports", requireAuth, healthReportsRouter);
   app.use("/api/farm-map", requireAuth, farmMapRouter);
+  app.use("/api/mob-moves", requireAuth, mobMovesRouter);
+  app.use("/api/animal-events", requireAuth, animalEventsRouter);
   app.use("/api/catalogue", requireAuth, catalogueRouter);
   app.use("/api/applications", requireAuth, applicationsRouter);
   app.use("/api/dockets", requireAuth, docketsRouter);
@@ -221,7 +246,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(animalTagsRouter);
 
   // ===== PHASE OVERLAY: NAIT CORE =====
-  app.use("/api/nait/core", requireAuth, naitCoreRouter);
 
   // ===== MOBILE & FIELD FEATURES =====
   app.use("/api/mobile", requireAuth, mobileFeaturesRouter);
@@ -266,6 +290,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ===== CHAT & COMPLIANCE =====
   app.use("/api/chat", requireAuth, chatRouter);
   app.use("/api/compliance", requireAuth, complianceRouter);
+  app.use("/api/safety", requireAuth, safetyRouter);
   
   // ===== JOBS =====
   app.use("/api/jobs", requireAuth, jobsRouter);
@@ -276,6 +301,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ===== VISITOR MANAGEMENT (PHASE 1) =====
   // Public visitor routes (no authentication required)
+  // Visitor and contractor check-in (build guide S4): public, limited to the farm of the code
+  app.use("/api/visitor/checkin", checkInRouter);
+  // A contractor filling in their pre-qualification from the emailed link (no sign-in; P1)
+  app.use("/api/contractor-form", contractorFormRouter);
   app.use("/api/visitor", visitorRouter);
   
   // Vehicle Registry routes
@@ -294,15 +323,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Budgeting & Forecasting routes
   app.use("/api/budgeting", requireAuth, budgetingRouter);
   
-  // NZFAP Compliance routes
-  app.use("/api/nzfap", requireAuth, nzfapRouter);
-  
+  // 12-month audit pack and the read-only links shared with auditors (build guide C5)
+  app.use("/api/audit-packs", auditPacksRouter);
+  app.use("/api/farm-plans", farmPlanRouter);
+  app.use("/api/land", landRouter);
+  app.use("/api/audit-share", auditShareRouter);
+
   // Weather Integration routes
   app.use("/api/weather", requireAuth, weatherRouter);
   
   // Staff & Contractor Management routes
   app.use("/api/staff", requireAuth, staffRouter);
   app.use("/api/contractors", requireAuth, contractorsRouter);
+  app.use("/api/guest-access", guestAccessRouter);
+  app.use("/api/vet-authorisations", vetAuthorisationsRouter);
   app.use("/api/roster", requireAuth, rosterRouter);
   
   // Health & Safety routes

@@ -1,7 +1,7 @@
 // Bringing an existing farm map in (build guide M2): Google Earth KML or KMZ, a zipped shapefile,
 // GPX or GeoJSON, read on the device into shapes that keep their names and the file's own fields.
 // Kept free of browser-only and app imports so the backend tests can read the same files.
-import { gpx as gpxToGeoJSON, kml as kmlToGeoJSON } from "@tmcw/togeojson";
+import { gpx as gpxToGeoJSON, kmlWithFolders } from "@tmcw/togeojson";
 import JSZip from "jszip";
 import shp from "shpjs";
 
@@ -13,9 +13,15 @@ export interface ImportItem {
   props?: Record<string, unknown>;
   // An existing paddock this shape is the outline for (instead of a new paddock)
   pastureId?: string | null;
+  // The layer (folder) it was drawn in, e.g. a Google My Maps layer, and the colours it was drawn with
+  group?: string | null;
+  style?: ShapeStyle | null;
 }
 
-export interface MapFile { items: ImportItem[]; fields: string[]; nameField: string | null; numberField: string | null }
+/** The colours and line a shape was drawn with in Google Maps or Google Earth */
+export interface ShapeStyle { color?: string; weight?: number; opacity?: number; fillColor?: string; fillOpacity?: number }
+
+export interface MapFile { items: ImportItem[]; fields: string[]; nameField: string | null; numberField: string | null; groups: string[] }
 
 type ParseXml = (text: string) => Document;
 
@@ -42,24 +48,55 @@ export function applyFields(items: ImportItem[], nameField: string | null, numbe
   }));
 }
 
-function flatten(features: GeoJSON.Feature[]): MapFile {
+const HEX = /^#[0-9a-f]{6}$/i;
+const unit = (v: unknown) => (typeof v === "number" && v >= 0 && v <= 1 ? v : undefined);
+
+/** The drawn colours from a KML style (as the KML reader gives them), for points the icon's colour */
+function styleOf(props: Record<string, unknown>, point: boolean): ShapeStyle | null {
+  const pick = (v: unknown) => (typeof v === "string" && HEX.test(v) ? v.toLowerCase() : undefined);
+  const width = typeof props["stroke-width"] === "number" && props["stroke-width"] > 0 ? Math.min(props["stroke-width"] as number, 12) : undefined;
+  const style: ShapeStyle = point
+    ? { color: pick(props["icon-color"]) ?? pick(props.stroke), fillColor: pick(props["icon-color"]) ?? pick(props.fill) }
+    : { color: pick(props.stroke), weight: width, opacity: unit(props["stroke-opacity"]), fillColor: pick(props.fill), fillOpacity: unit(props["fill-opacity"]) };
+  const kept = Object.fromEntries(Object.entries(style).filter(([, v]) => v !== undefined)) as ShapeStyle;
+  return Object.keys(kept).length ? kept : null;
+}
+
+type Grouped = GeoJSON.Feature & { group?: string | null };
+
+/** A KML's placemarks with the folder (Google My Maps layer) each sits in */
+function kmlFeatures(doc: Document): Grouped[] {
+  const out: Grouped[] = [];
+  const walk = (node: any, group: string | null) => {
+    for (const child of node.children ?? []) {
+      if (child.type === "folder") walk(child, (child.meta?.name ?? "").trim() || group);
+      else if (child.type === "Feature") out.push({ ...child, group });
+    }
+  };
+  walk(kmlWithFolders(doc), null);
+  return out;
+}
+
+function flatten(features: Grouped[]): MapFile {
   const items: ImportItem[] = [];
-  const add = (geometry: GeoJSON.Geometry | null, props: Record<string, unknown>) => {
+  const add = (geometry: GeoJSON.Geometry | null, props: Record<string, unknown>, group: string | null) => {
     if (!geometry) return;
     if (geometry.type === "GeometryCollection") {
-      geometry.geometries.forEach(g => add(g, props));
+      geometry.geometries.forEach(g => add(g, props, group));
       return;
     }
-    items.push({ geometry: dropHeights(geometry), props });
+    items.push({ geometry: dropHeights(geometry), props, group, style: styleOf(props, geometry.type.includes("Point")) });
   };
-  features.forEach(f => add(f.geometry, (f.properties ?? {}) as Record<string, unknown>));
+  features.forEach(f => add(f.geometry, (f.properties ?? {}) as Record<string, unknown>, f.group ?? null));
   // Fields with something in them, for choosing which holds the names
   const fields = Array.from(new Set(items.flatMap(i => Object.keys(i.props ?? {}))))
-    .filter(k => !k.startsWith("_") && !["styleUrl", "styleHash", "styleMapHash", "stroke", "stroke-opacity", "stroke-width", "fill", "fill-opacity"].includes(k))
+    .filter(k => !k.startsWith("_") && !k.startsWith("icon") && !["styleUrl", "styleHash", "styleMapHash", "stroke", "stroke-opacity", "stroke-width", "fill", "fill-opacity", "visibility"].includes(k))
     .filter(k => items.some(i => text(i.props?.[k])));
   const nameField = NAME_FIELDS.find(f => fields.includes(f)) ?? null;
   const numberField = NUMBER_FIELDS.find(f => fields.includes(f)) ?? null;
-  return { items: applyFields(items, nameField, numberField), fields, nameField, numberField };
+  // The file's own layers (folders), in the order they appear; empty when it has none
+  const groups = Array.from(new Set(items.map(i => i.group).filter((g): g is string => !!g)));
+  return { items: applyFields(items, nameField, numberField), fields, nameField, numberField, groups };
 }
 
 /**
@@ -68,14 +105,14 @@ function flatten(features: GeoJSON.Feature[]): MapFile {
 export async function parseMapFile(fileName: string, bytes: ArrayBuffer, parseXml: ParseXml): Promise<MapFile> {
   const name = fileName.toLowerCase();
   const decode = (b: ArrayBuffer) => new TextDecoder().decode(b);
-  let features: GeoJSON.Feature[];
+  let features: Grouped[];
   if (name.endsWith(".kmz")) {
     const zip = await JSZip.loadAsync(bytes);
     const entry = Object.values(zip.files).find(f => !f.dir && f.name.toLowerCase().endsWith(".kml"));
     if (!entry) throw new Error("That KMZ file has no KML map inside it");
-    features = (kmlToGeoJSON(parseXml(await entry.async("text"))) as GeoJSON.FeatureCollection).features;
+    features = kmlFeatures(parseXml(await entry.async("text")));
   } else if (name.endsWith(".kml")) {
-    features = (kmlToGeoJSON(parseXml(decode(bytes))) as GeoJSON.FeatureCollection).features;
+    features = kmlFeatures(parseXml(decode(bytes)));
   } else if (name.endsWith(".gpx")) {
     features = (gpxToGeoJSON(parseXml(decode(bytes))) as GeoJSON.FeatureCollection).features;
   } else if (name.endsWith(".zip")) {

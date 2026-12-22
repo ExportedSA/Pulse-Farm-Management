@@ -70,13 +70,20 @@ async function grazedLayer(farmId: string, now: Date): Promise<Omit<DashboardRes
     SELECT m.from_pasture_id AS id, max(m.moved_at) AS at
     FROM pasture_movements m JOIN pastures p ON p.id = m.from_pasture_id
     WHERE p.farm_id = ${farmId} GROUP BY 1`)).map(r => [r.id as string, day(isoUtc(r.at))]));
-  // Where each animal on the farm is now: its latest move
+  // Stock in each paddock now: mobs in it (their open stay, with its head count), and animals whose
+  // latest move put them there on their own (an animal that moved with its mob is counted in the mob)
   const inNow = new Map(rowsOf(await db.execute(sql`
-    SELECT x.to_pasture_id AS id, count(*)::int AS n FROM (
-      SELECT DISTINCT ON (m.animal_id) m.animal_id, m.to_pasture_id
-      FROM pasture_movements m JOIN animals a ON a.id = m.animal_id
-      WHERE a.farm_id = ${farmId} AND a.status = 'active'
-      ORDER BY m.animal_id, m.moved_at DESC) x
+    SELECT x.to_pasture_id AS id, sum(x.n)::int AS n FROM (
+      SELECT y.to_pasture_id, count(*) AS n FROM (
+        SELECT DISTINCT ON (m.animal_id) m.animal_id, m.to_pasture_id, m.stay_id
+        FROM pasture_movements m JOIN animals a ON a.id = m.animal_id
+        WHERE a.farm_id = ${farmId} AND a.status = 'active'
+        ORDER BY m.animal_id, m.moved_at DESC) y
+      WHERE y.stay_id IS NULL GROUP BY 1
+      UNION ALL
+      SELECT m.to_pasture_id, coalesce(m.head_count, 0) FROM pasture_movements m
+      JOIN animal_groups g ON g.id = m.group_id AND g.deleted_at IS NULL
+      WHERE m.farm_id = ${farmId} AND m.animal_id IS NULL AND m.left_at IS NULL) x
     JOIN pastures p ON p.id = x.to_pasture_id AND p.deleted_at IS NULL
     GROUP BY 1`)).map(r => [r.id as string, Number(r.n)]));
   const walked = new Map(rowsOf(await db.execute(sql`
@@ -88,8 +95,8 @@ async function grazedLayer(farmId: string, now: Date): Promise<Omit<DashboardRes
   const values: PaddockValue[] = [];
   for (const p of paddocks) {
     const stock = inNow.get(p.id);
-    if (stock) {
-      values.push({ pastureId: p.id, value: 0, state: 'grazing', date: today, detail: `Being grazed now (${stock} animal${stock === 1 ? '' : 's'} moved in)` });
+    if (stock != null) {
+      values.push({ pastureId: p.id, value: 0, state: 'grazing', date: today, detail: stock ? `Being grazed now (${stock} animal${stock === 1 ? '' : 's'} moved in)` : 'Being grazed now (a mob with no head count)' });
       continue;
     }
     const lastGrazed = p.lastGrazed && /^\d{4}-\d{2}-\d{2}/.test(p.lastGrazed) ? p.lastGrazed.slice(0, 10) : null;

@@ -1,0 +1,97 @@
+{
+  "key": "national",
+  "region": "New Zealand (national regulations)",
+  "council": "Regional council for the farm's region",
+  "title": "Freshwater farm plan",
+  "kind": "freshwater_farm_plan",
+  "version": "Resource Management (Freshwater Farm Plans) Regulations 2023, version as at 26 May 2026",
+  "checkedOn": "2026-12-16",
+  "status": "The national freshwater farm plan rollout is paused while the Government changes the system. The Ministry for the Environment says farmers will not need to put plans in place until the changed regulations are finalised, except in Southland. Contents below follow the regulations in force now (Part 2: regs 8 to 16).",
+  "notes": [
+    "Thresholds on the Ministry for the Environment page (last updated 15 December 2025): 50 ha or more in pastoral, arable or mixed use; 50 ha or more of viticulture or orcharding; 5 ha or more in commercial vegetable growing or other horticulture; or a commercial dairy farm.",
+    "Plans are certified and audited by people the regional council appoints (regs 18 to 35). Pulse helps prepare the plan and keep the evidence; it does not certify or audit it.",
+    "Have regard to your council's catchment context, challenges and values (CCCV) information where it is available (reg 9)."
+  ],
+  "sources": [
+    {
+      "title": "Resource Management (Freshwater Farm Plans) Regulations 2023 (SL 2023/113)",
+      "publisher": "New Zealand Parliamentary Counsel Office (legislation.govt.nz)",
+      "url": "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2023/113/en/latest/",
+      "version": "Version as at 26 May 2026",
+      "note": "Part 2, regs 8 to 16: contents of a freshwater farm plan"
+    },
+    {
+      "title": "Freshwater farm plans",
+      "publisher": "Ministry for the Environment",
+      "url": "https://environment.govt.nz/acts-and-regulations/freshwater-implementation-guidance/freshwater-farm-plans/",
+      "version": "Last updated 15 December 2025",
+      "note": "Status of the rollout and the land-use thresholds"
+    }
+  ],
+  "property": [
+    { "key": "operator", "label": "Farm operator: name, contact details and NZ Business Number (if any)", "ref": "reg 13(a)" },
+    { "key": "other_owners", "label": "Other owners, leaseholders or licence-holders of land on the farm, with contact details", "ref": "reg 13(b)" },
+    { "key": "prepared_by", "label": "Person who prepared the plan", "ref": "reg 13(c)" },
+    { "key": "address", "label": "Physical address of the farm", "ref": "reg 13(d)" },
+    { "key": "legal_titles", "label": "Legal land titles and parcels", "ref": "reg 13(e)" },
+    { "key": "total_area_ha", "label": "Total farm area (ha)", "ref": "reg 13(f)" },
+    { "key": "leased_area_ha", "label": "Leased or licensed area (ha)", "ref": "reg 13(g)" },
+    { "key": "consents", "label": "Current resource consents relevant to the plan", "ref": "reg 13(h)" },
+    { "key": "land_use", "label": "Land use", "ref": "reg 13(i)" },
+    { "key": "regulatory_reliance", "label": "Regulatory requirements this plan is used to meet (for example NES-F reg 13(3))", "ref": "reg 14" }
+  ],
+  "maps": [
+    { "key": "boundaries", "label": "Farm boundaries, noting any leased or licensed land", "required": true, "ref": "reg 11(1)(a)", "pulse": ["boundary", "paddocks"] },
+    { "key": "land_use_areas", "label": "Areas of land use, if the farm has distinctly different land uses", "required": true, "ref": "reg 11(1)(b)", "pulse": ["units"] },
+    { "key": "land_units", "label": "Location of land units", "required": true, "ref": "reg 11(1)(c)", "pulse": ["units"] },
+    { "key": "surface_water", "label": "Surface freshwater bodies", "required": true, "ref": "reg 11(1)(d)", "pulse": ["water:stream", "water:lake_pond", "water:wetland", "water:spring"] },
+    { "key": "artificial_water", "label": "Artificial freshwater bodies", "required": true, "ref": "reg 11(1)(e)", "pulse": ["water:drain", "water:water_race"] },
+    { "key": "soils", "label": "Soils", "required": true, "ref": "reg 11(1)(f)", "pulse": [] },
+    { "key": "landforms", "label": "Landforms, including slope", "required": true, "ref": "reg 11(1)(g)", "pulse": [] },
+    { "key": "iwg_csa", "label": "Potential areas of intensive winter grazing, and critical source areas within them", "required": true, "ref": "reg 11(1)(h)", "pulse": ["water:csa"] },
+    { "key": "csa", "label": "Critical source areas outside intensive winter grazing areas", "required": true, "ref": "reg 11(1)(i)", "pulse": ["water:csa"] },
+    { "key": "drainage", "label": "Drainage systems and areas", "required": true, "ref": "reg 11(1)(j)", "pulse": ["water:tile_drain", "water:drain"] },
+    { "key": "irrigation", "label": "Irrigation and frost protection", "required": true, "ref": "reg 11(1)(k)", "pulse": [] },
+    { "key": "stock_exclusion", "label": "Fencing to exclude stock from freshwater bodies", "required": true, "ref": "reg 11(2)(a)", "pulse": ["fences", "stock_excluded"] },
+    { "key": "riparian", "label": "Planted riparian areas", "required": true, "ref": "reg 11(2)(b)", "pulse": ["water:riparian_planting"] },
+    { "key": "erosion_control", "label": "Soil erosion control plantings or works", "required": true, "ref": "reg 11(2)(c)", "pulse": ["water:erosion_control"] },
+    { "key": "effluent", "label": "Effluent systems and application areas", "required": true, "ref": "reg 11(2)(d)", "pulse": ["asset:effluent_pond", "effluent_areas"] },
+    { "key": "water_takes", "label": "Water-take bores and surface water abstraction points or intakes, including fish screens", "required": true, "ref": "reg 11(2)(e)", "pulse": ["asset:bore", "water:water_take"] },
+    { "key": "crossings", "label": "Freshwater crossings: bridges, culverts, fords and unformed crossings", "required": true, "ref": "reg 11(2)(f)", "pulse": ["water:crossing", "asset:culvert", "asset:bridge"] },
+    { "key": "stock_holding", "label": "Stock-holding areas: feedpads, winter pads, stand-off and loafing pads", "required": true, "ref": "reg 11(2)(g)", "pulse": ["water:stock_holding"] },
+    { "key": "stock_infrastructure", "label": "Other stock infrastructure: milking sheds, wintering barns and shelters, stock yards", "required": true, "ref": "reg 11(2)(h)", "pulse": ["asset:shed"] },
+    { "key": "accessways", "label": "Farm accessways: formed roads, tracks, races and underpasses", "required": true, "ref": "reg 11(2)(i)", "pulse": [] },
+    { "key": "point_sources", "label": "Point source discharges: rubbish dumps, offal and silage pits, feed storage, agrichemical, fertiliser and fuel stores, washdown areas", "required": true, "ref": "reg 11(2)(j)", "pulse": ["water:rubbish_pit", "water:offal_pit", "water:silage_pit", "water:chemical_store"] },
+    { "key": "drinking_water", "label": "Private drinking water supply points", "required": true, "ref": "reg 11(2)(k)", "pulse": ["water:drinking_water"] },
+    { "key": "cccv", "label": "Catchment context, challenges and values information from the council, where available and relevant", "required": false, "ref": "reg 11(3)", "pulse": [] },
+    { "key": "new_works", "label": "New physical works in the action plan", "required": true, "ref": "reg 11(4)", "pulse": ["actions_mapped"] }
+  ],
+  "riskColumns": [
+    { "key": "inherent", "label": "Inherent vulnerabilities (from the land's biophysical features, including irrigation and drainage)" },
+    { "key": "farming", "label": "Risk from farming activities carried out" }
+  ],
+  "riskGuidance": "Identify, map and describe each land unit, and assess its inherent vulnerabilities and the risks from the farming activities carried out (reg 8(1)). Forestry, processing facilities, houses, commercial premises and visitor accommodation need not be assessed (reg 12).",
+  "areas": [],
+  "actionCategories": [
+    { "key": "catchment", "label": "Catchment action", "note": "Addresses risks that directly relate to the catchment context, challenges and values (reg 3)" },
+    { "key": "regulated", "label": "Regulated action", "note": "Relates to a requirement under a specified instrument, such as a regional rule or the NES-F (reg 3)" },
+    { "key": "supplementary", "label": "Supplementary action", "note": "Any other action that addresses a risk to freshwater (reg 3)" }
+  ],
+  "actionGuidance": "For each action say whether it is existing or new (within the next 5 years), the risk it addresses, the land units it applies to, its category and its time frame (reg 10). Set time frames by the significance of the risk and any time frame a specified instrument requires (reg 8(3)).",
+  "audit": {
+    "summary": "A certified plan is audited within 12 months of certification, then at intervals set by the audit grade, and recertified every 5 years (regs 27 to 35). Plans record the certification and audit details below (regs 15 and 16).",
+    "grades": [],
+    "source": "Resource Management (Freshwater Farm Plans) Regulations 2023, regs 15, 16 and 27 to 35"
+  },
+  "certificationFields": [
+    { "key": "certified_on", "label": "Date of certification" },
+    { "key": "certifier", "label": "Certifier's name and identification number" },
+    { "key": "certifier_coi", "label": "Certifier's conflict of interest declaration" },
+    { "key": "audited_on", "label": "Date of audit" },
+    { "key": "auditor", "label": "Auditor's name and identification number" },
+    { "key": "auditor_coi", "label": "Auditor's conflict of interest declaration" },
+    { "key": "audit_grade", "label": "Audit grade" },
+    { "key": "next_audit_by", "label": "Next audit to be arranged by" },
+    { "key": "recertify_by", "label": "Plan to be submitted for recertification by" }
+  ]
+}

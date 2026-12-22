@@ -10,6 +10,7 @@ import { jobs, jobAssignments, users, pastures, farms, type Job } from "@shared/
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { uploadMultiplePhotos } from "../middleware/upload";
 import { saveUpload } from "../services/fileStorage";
+import { assertContractorsMayWork } from "../domain/contractor-prequal";
 import { getFarmId, getUserId, requireFarm } from "../middleware/auth";
 import { getFarmRole, listFarmUserIds, type FarmRole } from "../domain/farms";
 import { createRecord } from "../domain/records";
@@ -19,6 +20,7 @@ import { notifyUsers } from "../domain/notifications";
 import { jobTarget } from "../domain/map-assets";
 import { MapError } from "../domain/farm-map";
 import { finishWorksForJob } from "../domain/capital-works";
+import { competenciesForJob, competencyGaps } from "../domain/safety-training";
 
 const router = Router();
 router.use(requireFarm);
@@ -98,6 +100,8 @@ const jobFieldsSchema = z.object({
   // Made from a farm asset or a machine on the map: pinned where it is (build guide M1)
   mapFeatureId: z.preprocess(v => (v === "" || v === "null" ? null : v), z.string().uuid().nullable()).optional(),
   equipmentId: z.preprocess(v => (v === "" || v === "null" ? null : v), z.string().uuid().nullable()).optional(),
+  // A competency the job needs (build guide S1); giving it to someone without a current one warns
+  requiredCompetencyId: z.preprocess(v => (v === "" || v === "null" ? null : v), z.string().uuid().nullable()).optional(),
 });
 
 async function savePhotos(req: Request): Promise<string[]> {
@@ -155,6 +159,24 @@ async function setAssignees(jobId: string, userIds: string[]): Promise<string[]>
     await db.insert(jobAssignments).values(userIds.map(userId => ({ jobId, userId })));
   }
   return userIds.filter(id => !before.includes(id));
+}
+
+/**
+ * Only the farm's own competencies can be required
+ */
+async function validCompetency(farmId: string, id: string | null | undefined): Promise<string | null | undefined> {
+  if (!id) return id;
+  const [found] = (await competenciesForJob(farmId, { requiredCompetencyId: id })).filter(c => c.id === id);
+  if (!found) throw new z.ZodError([{ code: "custom", path: ["requiredCompetencyId"], message: "Competency not found on this farm" }]);
+  return found.id;
+}
+
+/**
+ * Warnings for the person assigning: who on the job lacks a current competency it needs
+ */
+async function competencyWarnings(job: Job, userIds: string[]) {
+  const needed = await competenciesForJob(job.farmId, { requiredCompetencyId: job.requiredCompetencyId, category: job.category });
+  return (await competencyGaps(job.farmId, needed, userIds)).map(g => g.message);
 }
 
 /**
@@ -235,6 +257,7 @@ async function toApiJobs(rows: Job[]) {
       completionRecordId: job.completionRecordId,
       mapFeatureId: job.mapFeatureId,
       equipmentId: job.equipmentId,
+      requiredCompetencyId: job.requiredCompetencyId,
     };
   });
 }
@@ -321,6 +344,8 @@ router.post("/", uploadMultiplePhotos, async (req, res) => {
     if (!isManager(role) && assignees.some(id => id !== userId)) {
       throw new Forbidden("Only owners and managers can give jobs to other people");
     }
+    // Contractors must be pre-qualified with current documents (P1)
+    await assertContractorsMayWork(farmId, assignees);
     // Made from an asset or machine: pinned at it, in its paddock, and named after it unless the
     // form says otherwise
     const target = data.mapFeatureId || data.equipmentId
@@ -357,12 +382,13 @@ router.post("/", uploadMultiplePhotos, async (req, res) => {
       photoUrls,
       mapFeatureId: data.mapFeatureId ?? null,
       equipmentId: data.equipmentId ?? null,
+      requiredCompetencyId: await validCompetency(farmId, data.requiredCompetencyId) ?? null,
     }).returning();
     await setAssignees(job.id, assignees);
     await notifyAssigned(job, assignees, userId);
 
     const [apiJob] = await toApiJobs([job]);
-    res.status(201).json(apiJob);
+    res.status(201).json({ ...apiJob, competencyWarnings: await competencyWarnings(job, assignees) });
   } catch (error) {
     handleError(res, error, "Failed to create job");
   }
@@ -400,6 +426,7 @@ async function updateJob(req: Request, body: unknown): Promise<any> {
   // An asset or machine it's linked to must be on this farm
   if (rest.mapFeatureId || rest.equipmentId) await jobTarget(farmId, { mapFeatureId: rest.mapFeatureId, equipmentId: rest.equipmentId });
   const updates: Partial<typeof jobs.$inferInsert> = { ...rest, updatedAt: new Date() };
+  if (rest.requiredCompetencyId !== undefined) updates.requiredCompetencyId = await validCompetency(farmId, rest.requiredCompetencyId) ?? null;
   if (startDate !== undefined) updates.startDate = new Date(startDate);
   if (endDate !== undefined) updates.endDate = endDate ? new Date(endDate) : null;
   if (latitude !== undefined) updates.latitude = latitude?.toString() ?? null;
@@ -425,12 +452,22 @@ async function updateJob(req: Request, body: unknown): Promise<any> {
     updates.photoUrls = [...(existingPhotos ?? job.photoUrls), ...newPhotos];
   }
 
+  // Contractors newly given the job must be pre-qualified with current documents (P1)
+  if (assignedTo !== undefined) {
+    const current = (await db.select({ userId: jobAssignments.userId }).from(jobAssignments).where(eq(jobAssignments.jobId, job.id)))
+      .map(a => a.userId);
+    await assertContractorsMayWork(farmId, (await validAssignees(farmId, assignedTo)).filter(id => !current.includes(id)));
+  }
   const [updated] = await db.update(jobs).set(updates).where(eq(jobs.id, job.id)).returning();
   if (assignedTo !== undefined) {
     const added = await setAssignees(job.id, await validAssignees(farmId, assignedTo));
     await notifyAssigned(updated, added, getUserId(req)!);
   }
   const [apiJob] = await toApiJobs([updated]);
+  // Who's on it, what it needs or its category changed: tell the person assigning who lacks a competency
+  if (assignedTo !== undefined || rest.requiredCompetencyId !== undefined || rest.category !== undefined) {
+    return { ...apiJob, competencyWarnings: await competencyWarnings(updated, apiJob.assignedTo) };
+  }
   return apiJob;
 }
 

@@ -25,6 +25,10 @@ import { prepareAnimalsForExport, exportAnimalsToCSV, downloadCSV, generateFilen
 import AnimalDetailDialog from "@/components/AnimalDetailDialog";
 import { Label } from "@/components/ui/label";
 import { ARRIVALS, DEPARTURES, STOCK_CLASSES, type Departure } from "@shared/stock";
+import { TagScanInput } from "@/components/animals/TagScanInput";
+import { BluetoothReaderButton } from "@/components/animals/BluetoothReader";
+import { isEidNumber } from "@/components/animals/UnknownTag";
+import { animalEvents } from "@/lib/animal-events";
 
 type AnimalGroup = {
   id: string;
@@ -70,7 +74,9 @@ function matchesAgeRange(ageMonths: number | null, range: string): boolean {
 export default function AnimalsList() {
   const [, navigate] = useLocation();
   const [searchQuery, setSearchQuery] = useState("");
-  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
+  // A tag that isn't in the register, to fill in the Add Animal form (?newTag= from a scan elsewhere)
+  const [newTag, setNewTag] = useState<string | null>(() => new URLSearchParams(window.location.search).get('newTag'));
+  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(() => !!new URLSearchParams(window.location.search).get('newTag'));
   const [editingAnimal, setEditingAnimal] = useState<Animal | null>(null);
   const [deletingAnimal, setDeletingAnimal] = useState<Animal | null>(null);
   const [viewingAnimal, setViewingAnimal] = useState<Animal | null>(null);
@@ -134,6 +140,20 @@ export default function AnimalsList() {
       .filter(m => m.animalId === animalId)
       .map(m => m.groupId);
     return groups.filter(g => memberGroupIds.includes(g.id));
+  };
+
+  // A scanned tag opens its animal; one that isn't in the register can be added
+  const lookUpTag = async (tag: string) => {
+    try {
+      const r = await animalEvents.resolve({ numbers: [tag], includeGone: true });
+      if (r.animals.length === 1) { navigate(`/app/animals/${r.animals[0].id}`); return; }
+      if (r.ambiguous.length) { toast.warning(`${tag} matches more than one animal: ${r.ambiguous[0].animals.join(", ")}`); return; }
+      toast(`${tag} isn't in the register`, {
+        action: { label: 'Register it', onClick: () => { setNewTag(tag); setIsCreateDialogOpen(true); } },
+      });
+    } catch (e: any) {
+      toast.error(e.message ?? "Couldn't look the tag up");
+    }
   };
 
   // Search animals
@@ -355,6 +375,10 @@ export default function AnimalsList() {
               data-testid="input-search-animals"
             />
           </div>
+          <div className="flex items-center gap-2 md:w-72">
+            <TagScanInput className="flex-1" onScan={lookUpTag} placeholder="Scan a tag to open the animal" aria-label="Scan a tag to open the animal" />
+            <BluetoothReaderButton onTag={lookUpTag} />
+          </div>
           <AnimalFiltersComponent
             filters={filters}
             onChange={setFilters}
@@ -574,8 +598,10 @@ export default function AnimalsList() {
         onClose={() => {
           setIsCreateDialogOpen(false);
           setEditingAnimal(null);
+          setNewTag(null);
         }}
         animal={editingAnimal}
+        prefill={newTag ? (isEidNumber(newTag) ? { eid: newTag.replace(/\s+/g, '') } : { cowId: newTag }) : undefined}
         pastures={pastures}
         onSubmit={(data) => {
           if (editingAnimal) {
@@ -673,10 +699,12 @@ function AnimalDialog({
   pastures,
   onSubmit,
   isSubmitting,
+  prefill,
 }: {
   isOpen: boolean;
   onClose: () => void;
   animal: Animal | null;
+  prefill?: Partial<AnimalFormData>;
   pastures: Pasture[];
   onSubmit: (data: AnimalFormData) => void;
   isSubmitting: boolean;
@@ -715,9 +743,10 @@ function AnimalDialog({
         currentPastureId: undefined,
         status: 'active',
         notes: '',
+        ...prefill,
       });
     }
-  }, [animal, form]);
+  }, [animal, form, isOpen, prefill?.eid, prefill?.cowId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>

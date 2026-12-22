@@ -1,36 +1,31 @@
+// Where the farm's draft list sends a tag right now: the same snapshot Stride is sent (server/domain/shed.ts),
+// so the preview and the gate always agree. Inside a farm's request.
 import { DraftDirection } from "../types/hardware";
+import { compileSnapshotHere } from "../domain/shed";
 
 export type DraftRulePreview = {
   eid: string;
+  cowNumber: string | null;
   direction: DraftDirection;
   reasons: string[];
+  bailAlert: string | null;
   score: number;
 };
 
-export function previewDraftForEid(eid: string): DraftRulePreview {
-  const reasons: string[] = [];
-  let direction: DraftDirection = "straight";
-  let score = 0;
-
-  // Stub logic – you'll later plug in real rule engine
-  if (eid.endsWith("2") || eid.endsWith("4")) {
-    direction = "left";
-    reasons.push("Matched 'Lame / Treatment' list");
-    score += 50;
-  }
-  if (eid.endsWith("5")) {
-    direction = "right";
-    reasons.push("Matched 'Once-a-day' group");
-    score += 40;
-  }
-  if (reasons.length === 0) {
-    reasons.push("No matching rules — default lane");
-  }
-
+export async function previewDraftForEid(eid: string): Promise<DraftRulePreview> {
+  const snapshot = await compileSnapshotHere();
+  const cow = snapshot.herd.find(c => c.eid === eid);
+  const draft = snapshot.draft.find(d => d.eid === eid);
+  const alert = snapshot.bailAlerts.find(a => a.eid === eid);
+  const reasons = !cow
+    ? ["No current animal on this farm has this tag"]
+    : draft ? [draft.reason] : ["No Pulse draft rule matches: Stride's own rules or its default lane"];
   return {
     eid,
-    direction,
+    cowNumber: cow?.cowNumber ?? null,
+    direction: draft ? (draft.lane.toLowerCase() as DraftDirection) : "straight",
     reasons,
-    score,
+    bailAlert: alert?.message ?? null,
+    score: draft ? 1 : 0,
   };
 }

@@ -145,9 +145,13 @@ class ShedLink {
         const events = Array.isArray(msg.events) ? msg.events.slice(0, MAX_EVENTS_PER_MESSAGE) : [];
         if (!events.length) break;
         try {
-          const { acked, rejected } = await storeEvents(conn.farmId, conn.gatewayId, events);
+          const { acked, rejected, alerts } = await storeEvents(conn.farmId, conn.gatewayId, events);
           if (rejected) logger.warn({ gatewayId: conn.gatewayId, rejected }, 'Shed link: malformed events skipped');
           this.send(conn, { type: 'events_ack', ids: acked });
+          // A withheld cow read at a bail: told back too, in case Stride's copy of the list is old (X1)
+          for (const a of alerts) {
+            this.send(conn, { type: 'bail_alert', id: a.id, eid: a.eid, cowNumber: a.cowNumber, bail: a.bail, at: a.at, message: a.message });
+          }
         } catch (err) {
           // Not acknowledged, so Stride sends them again later
           logger.error({ err, gatewayId: conn.gatewayId }, 'Shed link: could not store events');

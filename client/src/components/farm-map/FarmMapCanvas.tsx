@@ -7,9 +7,10 @@ import * as turf from "@turf/turf";
 import { BASEMAPS, LAYER_RECORD_TYPES, forgetGoogleSession, googleSession, googleTileUrl, type MapState, type MapLayer } from "@/lib/farm-map";
 import { DEFAULT_CENTER } from "@/components/records/AreaDrawer";
 import { poiType } from "@shared/safety";
+import { FRESHWATER_LAYER, freshwaterType } from "@shared/farm-plan";
 import { assetType } from "@shared/map-assets";
 
-export type Selection = { type: "paddock" | "feature" | "record" | "exclusion" | "zone" | "job" | "hazard" | "equipment" | "works"; id: string };
+export type Selection = { type: "paddock" | "feature" | "record" | "exclusion" | "zone" | "job" | "hazard" | "equipment" | "works" | "mob"; id: string };
 
 // Extra shapes drawn over the map (exclusions, plan zones, gaps, overlaps); selectable when sel is set
 export interface Overlay {
@@ -27,6 +28,8 @@ export interface Overlay {
   radiusM?: number | null;
   // The label shows only while map labels are switched on
   labelWithToggle?: boolean;
+  // A badge that can be tapped and dragged (a mob onto another paddock): see onOverlayDrop
+  draggable?: boolean;
 }
 export type DrawShape = "Polygon" | "Line" | "Marker" | "Circle" | "Rectangle";
 export type Mode =
@@ -73,6 +76,8 @@ interface Props {
   onSplitLine: (line: GeoJSON.LineString) => void;
   onMove: (view: { lat: number; lng: number; zoom: number }) => void;
   onAttribution: (text: string) => void;
+  // A draggable badge was dropped here
+  onOverlayDrop?: (overlay: Overlay, lngLat: [number, number]) => void;
 }
 
 const HIGHLIGHT = "#ffd43b";
@@ -237,7 +242,10 @@ export function FarmMapCanvas(props: Props) {
       for (const p of state.paddocks) {
         if (!p.geometry || (editing?.type === "paddock" && editing.id === p.id)) continue;
         const picked = mode.kind === "merge" && (mode.keepId === p.id || mode.picks.includes(p.id));
-        const shape = geometryToLeaflet(p.geometry, styleOf(paddockLayer, isSelected("paddock", p.id) || picked)) as L.Polygon;
+        const highlighted = isSelected("paddock", p.id) || picked;
+        // A paddock's own colours (e.g. as drawn in Google My Maps) over the layer's, except while it's picked
+        const own = !highlighted && p.mapStyle ? p.mapStyle as L.PathOptions : {};
+        const shape = geometryToLeaflet(p.geometry, { ...styleOf(paddockLayer, highlighted), ...own }) as L.Polygon;
         // While a plan's zones are labelled, paddock names would sit on top of them
         if (!zonesLabelled) shape.bindTooltip(esc(`${p.paddockNumber != null ? `${p.paddockNumber} ` : ""}${p.name}`), { permanent: true, direction: "center", className: "paddock-label" });
         group.addLayer(shape);
@@ -253,7 +261,18 @@ export function FarmMapCanvas(props: Props) {
       if (o.marker && o.geometry.type === "Point") {
         const [lng, lat] = o.geometry.coordinates;
         if (o.radiusM) group.addLayer(L.circle([lat, lng], { ...o.style, radius: o.radiusM, interactive: false }));
-        const m = L.marker([lat, lng], { icon: markIcon(o.marker.text, o.marker.colour, { hazard: o.marker.hazard, selected }), interactive: false, keyboard: false });
+        const drag = !!o.draggable && mode.kind === "view";
+        const m = L.marker([lat, lng], {
+          icon: markIcon(o.marker.text, o.marker.colour, { hazard: o.marker.hazard, selected }),
+          interactive: drag, draggable: drag, keyboard: false, zIndexOffset: drag ? 1000 : 0,
+        });
+        if (drag) {
+          m.on("click", () => { if (o.sel) propsRef.current.onPick(o.sel); });
+          m.on("dragend", () => {
+            const at = m.getLatLng();
+            propsRef.current.onOverlayDrop?.(o, [at.lng, at.lat]);
+          });
+        }
         if (showLabel) m.bindTooltip(esc(o.label!), { permanent: true, direction: "right", offset: [12, 0], className: "mark-label" });
         group.addLayer(m);
         continue;
@@ -299,8 +318,35 @@ export function FarmMapCanvas(props: Props) {
         group.addLayer(m);
         continue;
       }
-      const shape = geometryToLeaflet(f.geometry, styleOf(layer, isSelected("feature", f.id)), f.kind === "circle" ? f.radiusM : null);
-      if (f.name && f.kind === "point") (shape as L.Path).bindTooltip(esc(f.name), { direction: "top" });
+      // Freshwater (farm plan): each type in its own colour; points carry its mark
+      const water = layer.key === FRESHWATER_LAYER ? freshwaterType(f.properties?.waterType) : null;
+      if (water) {
+        const selected = isSelected("feature", f.id);
+        const text = f.name || water.label;
+        if (f.kind === "point") {
+          const [lng, lat] = (f.geometry as GeoJSON.Point).coordinates;
+          const m = L.marker([lat, lng], { icon: markIcon(water.mark, water.colour, { selected }), interactive: false, keyboard: false });
+          if (props.showLabels) m.bindTooltip(esc(text), { permanent: true, direction: "right", offset: [12, 0], className: "mark-label" });
+          group.addLayer(m);
+        } else {
+          const line = f.kind === "line";
+          const style: L.PathOptions = {
+            color: selected ? HIGHLIGHT : water.colour, weight: selected ? 6 : line ? 4 : 2, fillColor: water.colour, fillOpacity: 0.3,
+            // A waterway not fully fenced from stock is drawn dashed
+            dashArray: water.water && (f.properties?.stockExcluded === "no" || f.properties?.stockExcluded === "partly") ? "8 6" : undefined,
+          };
+          const shape = geometryToLeaflet(f.geometry, style, f.kind === "circle" ? f.radiusM : null) as L.Path;
+          if (props.showLabels) shape.bindTooltip(esc(text), { permanent: true, direction: "center", className: "mark-label" });
+          group.addLayer(shape);
+        }
+        continue;
+      }
+      // A shape brought in from Google Maps or Google Earth keeps the colours it was drawn with
+      const selected = isSelected("feature", f.id);
+      const drawn = !selected && f.properties?.style && typeof f.properties.style === "object" ? f.properties.style as L.PathOptions : {};
+      const shape = geometryToLeaflet(f.geometry, { ...styleOf(layer, selected), ...drawn }, f.kind === "circle" ? f.radiusM : null);
+      if (f.name && f.kind === "point") (shape as L.Path).bindTooltip(esc(f.name), { direction: "top", permanent: !!props.showLabels });
+      else if (f.name && props.showLabels && f.kind !== "line") (shape as L.Path).bindTooltip(esc(f.name), { permanent: true, direction: "center", className: "mark-label" });
       group.addLayer(shape);
     }
   }, [props.state, props.visible, props.records, props.selection, props.mode, props.pending, props.overlays, props.showLabels]); // eslint-disable-line react-hooks/exhaustive-deps

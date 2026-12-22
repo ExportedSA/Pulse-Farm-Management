@@ -15,13 +15,15 @@ import { db } from "../db";
 import { getFarmId, getUserId } from "../middleware/auth";
 import { getFarmRole } from "../domain/farms";
 import { hardwareCommands, hardwareGateways, shedDraftRules, shedEvents, shedFeedLevels } from "@shared/platform-schema";
-import { compileSnapshotHere, draftRuleInput, draftRuleValues, feedLevelInput } from "../domain/shed";
+import { compileSnapshotHere, draftRuleInput, draftRuleValues, feedLevelInput, markAlertSeen, milkingsOn, recentAlerts, storeEvents } from "../domain/shed";
+import { planMilking } from "../sim/strideSimulator";
 import { shedLink } from "../shed-link";
 import logger from "../config/logger";
 import { fetchStatus, getHardwareHealth, startBailFeed, stopBailFeed } from "../services/feedService";
 import { executeDraft } from "../services/draftGateService";
 import { getRecentEids } from "../services/eidReaderService";
 import { previewDraftForEid } from "../services/draftRuleInspector";
+import { farmToday } from "../domain/stock";
 import { isDemoMode, setDemoMode } from "../config/demoMode";
 import { DraftDirection, FarmGateway } from "../types/hardware";
 
@@ -166,6 +168,22 @@ hardwareRouter.delete("/feed-levels/:id", managersOnly, route(async (req, res) =
 // What the farm's Stride is (or would be) sent right now: who drafts where, and grams per visit
 hardwareRouter.get("/snapshot", managersOnly, route(async (_req, res) => {
   res.json(await compileSnapshotHere());
+}));
+
+// The cows read at a bail on a day, by milking, and the tagged cows that weren't (X1)
+hardwareRouter.get("/milkings", staffOnly, route(async (req, res) => {
+  const day = typeof req.query.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.query.day) ? req.query.day : await farmToday(getFarmId(req)!);
+  res.json(await milkingsOn(day));
+}));
+
+// Bail alerts: a cow on milk withholding read at a bail (X1)
+hardwareRouter.get("/alerts", staffOnly, route(async (req, res) => {
+  res.json(await recentAlerts(Math.min(Math.max(Number(req.query.hours) || 24, 1), 24 * 31)));
+}));
+
+hardwareRouter.post("/alerts/:id/seen", staffOnly, route(async (req, res) => {
+  if (!(await markAlertSeen(req.params.id, getUserId(req)!))) return res.status(404).json({ error: "Alert not found, or already seen" });
+  res.json({ ok: true });
 }));
 
 // Everything below works with the signed-in person's farm and that farm's gateway only
@@ -313,7 +331,7 @@ hardwareRouter.get("/commands", commandRole, async (req: ShedRequest, res, next)
 // Recent EIDs: a Stride gateway's are the reads it reported; others come from the gateway
 hardwareRouter.get("/eid/recent", async (req: ShedRequest, res, next) => {
   try {
-    if (req.gateway!.kind === "stride" && !req.gateway!.simulated) {
+    if (req.gateway!.kind === "stride" || req.gateway!.simulated) {
       const rows = await db.select({ eid: shedEvents.eid, at: shedEvents.occurredAt }).from(shedEvents)
         .where(and(eq(shedEvents.kind, "eid"), eq(shedEvents.gatewayId, req.gateway!.id)))
         .orderBy(desc(shedEvents.occurredAt)).limit(50);
@@ -338,11 +356,45 @@ hardwareRouter.get("/events", async (req: ShedRequest, res, next) => {
   }
 });
 
-// Draft rule preview
-hardwareRouter.get("/draft/rules/preview", (req, res) => {
+// Draft rule preview: where the farm's draft list sends a tag right now
+hardwareRouter.get("/draft/rules/preview", async (req, res, next) => {
   const eid = String(req.query.eid || "").trim();
   if (!eid) {
     return res.status(400).json({ error: "eid is required" });
   }
-  res.json(previewDraftForEid(eid));
+  try {
+    res.json(await previewDraftForEid(eid));
+  } catch (e) {
+    next(e);
+  }
+});
+
+// A simulated milking (X1): for a simulated gateway, or in the operator's training mode. The farm's
+// herd walks through the shed as Stride would see it, using the current draft list, feed levels and
+// bail alerts; the reads, drafts and feeds are kept as this gateway's shed records, and withheld cows
+// read at a bail raise alerts.
+hardwareRouter.post("/simulate-milking", commandRole, async (req: ShedRequest, res, next) => {
+  try {
+    if (!req.gateway!.simulated && !isDemoMode()) {
+      return res.status(409).json({ error: "This farm's shed hardware is real: simulated milkings run only on a simulated gateway" });
+    }
+    const bails = Math.min(Math.max(Number(req.body?.bails) || 2, 1), 80);
+    const snapshot = await compileSnapshotHere();
+    if (!snapshot.herd.length) return res.status(400).json({ error: "No cows with an EID tag to milk" });
+    const plan = planMilking(snapshot, { bails });
+    let alerts: Awaited<ReturnType<typeof storeEvents>>["alerts"] = [];
+    for (let i = 0; i < plan.events.length; i += 200) {
+      const stored = await storeEvents(getFarmId(req)!, req.gateway!.id, plan.events.slice(i, i + 200));
+      alerts = alerts.concat(stored.alerts);
+    }
+    await logCommand(req, "simulate_milking", { bails, cows: plan.milked.length }, true);
+    res.json({
+      milked: plan.milked.length,
+      alerts,
+      drafted: plan.drafts.filter(d => d.source === "pulse"),
+      events: plan.events.length,
+    });
+  } catch (e) {
+    next(e);
+  }
 });

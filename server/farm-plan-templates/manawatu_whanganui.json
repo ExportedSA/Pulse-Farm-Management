@@ -1,0 +1,22 @@
+{
+  "extends": "national",
+  "key": "manawatu_whanganui",
+  "region": "Manawatū-Whanganui",
+  "council": "Horizons Regional Council",
+  "councilUrl": "https://www.horizons.govt.nz/your-council/projects/oranga-wai-our-freshwater-future/freshwater-farm-plans",
+  "title": "Freshwater farm plan",
+  "checkedOn": "2026-12-16",
+  "status": "Horizons Regional Council says a Government announcement in August 2026 means freshwater farm plans will apply to the farming and growing activities that pose the highest environmental risk; farmers can choose to have a whole farm plan certified voluntarily. Using a farm plan instead of consents is only possible once freshwater farm plans have started in your part of the region.",
+  "councilPageRead": true,
+  "notes": [
+    "Plan Change 2 to the One Plan covers existing intensive farming (nutrient) consents."
+  ],
+  "sources": [
+    {
+      "title": "Freshwater Farm Plans",
+      "publisher": "Horizons Regional Council",
+      "url": "https://www.horizons.govt.nz/your-council/projects/oranga-wai-our-freshwater-future/freshwater-farm-plans",
+      "version": "Read on 16 December 2026"
+    }
+  ]
+}

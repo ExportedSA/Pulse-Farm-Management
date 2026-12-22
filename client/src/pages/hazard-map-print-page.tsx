@@ -8,10 +8,12 @@ import { Button } from "@/components/ui/button";
 import { useFarm } from "@/lib/farm-context";
 import { BASEMAPS, FARM_MAP_KEY, defaultBasemap, farmMap, googleSession, googleTileUrl, type MapState } from "@/lib/farm-map";
 import { hazardCategoryLabel, poiType, riskColour, riskText } from "@/lib/safety";
+import { keepPlan, type Plan } from "@/lib/emergency";
+import { EmergencyPlanView } from "@/components/safety/EmergencyPlanView";
 
 // The farm's hazard map for the sign-in point, inductions and contractors: every open hazard
 // numbered on the map and listed with its controls, the points of interest, and the farm's
-// emergency details. Print, or save as PDF.
+// emergency plan (build guide S2). Print, or save as PDF.
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const mark = (text: string, colour: string, hazard = false) => L.divIcon({
@@ -75,13 +77,25 @@ export default function HazardMapPrintPage() {
     queryKey: ["/api/farms/current"],
     queryFn: async () => { const r = await fetch("/api/farms/current", { credentials: "include" }); return r.ok ? r.json() : null; },
   });
+  const { data: plan } = useQuery<Plan | null>({
+    queryKey: ["/api/safety/emergency-plan", currentFarm?.id],
+    enabled: !!currentFarm,
+    queryFn: async () => {
+      const r = await fetch(`/api/safety/emergency-plan?farm=${currentFarm!.id}`, { credentials: "include" });
+      if (!r.ok) return null;
+      const body = await r.json();
+      keepPlan(currentFarm!.id, body);
+      return body;
+    },
+  });
   // Hazards on the map first (numbered as on the map), then those not drawn yet
   const hazards = useMemo(() => [...(state?.hazards ?? [])].sort((a, b) => Number(!a.geometry) - Number(!b.geometry) || (b.riskLevel ?? 0) - (a.riskLevel ?? 0)), [state]);
   const numbered = useMemo(() => hazards.map((h, i) => ({ id: h.id, n: i + 1 })), [hazards]);
   if (!state) return <div className="p-6 text-sm text-muted-foreground">{error ? (error as Error).message : "Loading the hazard map…"}</div>;
   const poiLayer = state.layers.find(l => l.key === "poi");
   const pois = state.features.filter(f => f.layerId === poiLayer?.id);
-  const emergency = farm?.settings?.emergency ?? {};
+  // The plan's medical help, where it has its own (the farm profile's otherwise)
+  const emergency = { ...(farm?.settings?.emergency ?? {}), ...(plan?.medical?.name ? { medicalCentre: plan.medical.name, medicalPhone: plan.medical.phone } : {}) };
   return (
     <div className="max-w-5xl mx-auto p-6 space-y-4 print:p-0 print:max-w-none bg-white text-black">
       <div className="flex items-center gap-2 print:hidden">
@@ -104,6 +118,7 @@ export default function HazardMapPrintPage() {
           <div><dt className="inline font-semibold">Farm contact: </dt><dd className="inline">{farm?.contactPhone || "not recorded"}</dd></div>
         </dl>
         {!(emergency.address111 || emergency.rapidNumber || emergency.medicalCentre) && <p className="text-xs mt-1 print:hidden">Add these under Settings › Farm profile.</p>}
+        {plan && <p className="text-xs mt-1">The farm's emergency plan is on the last page.</p>}
       </section>
       <HazardMap state={state} numbered={numbered} />
       <section className="space-y-1">
@@ -126,7 +141,13 @@ export default function HazardMapPrintPage() {
           </table>
         )}
       </section>
-      {pois.length > 0 && (
+      {plan && (
+        <section className="space-y-2 break-before-page">
+          <h2 className="text-lg font-semibold">Emergency plan</h2>
+          <EmergencyPlanView plan={plan} printing />
+        </section>
+      )}
+      {!plan && pois.length > 0 && (
         <section className="space-y-1 break-inside-avoid">
           <h2 className="text-lg font-semibold">Points of interest</h2>
           <ul className="grid sm:grid-cols-2 gap-1 text-sm">

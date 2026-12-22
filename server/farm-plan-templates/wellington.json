@@ -1,0 +1,22 @@
+{
+  "extends": "national",
+  "key": "wellington",
+  "region": "Wellington",
+  "council": "Greater Wellington Regional Council",
+  "councilUrl": "https://www.gw.govt.nz/environment/land-use/farm-plans/",
+  "title": "Freshwater farm plan",
+  "checkedOn": "2026-12-16",
+  "status": "Greater Wellington requires a Certified Farm Environment Plan (cFEP) under the Natural Resources Plan for farms in priority catchments, by dates set per catchment (for example 30 June 2025 for the Kōpuaranga, Makahakaha and Taueru catchments). Freshwater farm plans under Part 9A of the RMA are separate and their rollout is paused nationally.",
+  "councilPageRead": true,
+  "notes": [
+    "If your farm is in a priority catchment, your cFEP must meet the Natural Resources Plan's requirements; check the council's cFEP guidance and its eligibility quiz."
+  ],
+  "sources": [
+    {
+      "title": "Farm Plans",
+      "publisher": "Greater Wellington Regional Council",
+      "url": "https://www.gw.govt.nz/environment/land-use/farm-plans/",
+      "version": "Read on 16 December 2026"
+    }
+  ]
+}

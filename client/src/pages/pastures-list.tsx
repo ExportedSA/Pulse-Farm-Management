@@ -21,6 +21,8 @@ import { PaddockOutlineDialog } from "@/components/PaddockOutlineDialog";
 import type { Pasture, PastureHealthRecord } from "@/../../shared/schema";
 import { insertPastureSchema } from "@/../../shared/schema";
 import type { z } from "zod";
+import { Link } from "wouter";
+import { landApi, localDay, seasonOf } from "@/lib/land";
 
 type PastureFormData = z.infer<typeof insertPastureSchema>;
 
@@ -44,6 +46,14 @@ export default function PasturesList() {
   });
 
   // Search pastures
+  // Grazing days are worked out from mob moves this season (build guide L2), not typed in
+  const season = seasonOf(localDay());
+  const { data: grazing } = useQuery({
+    queryKey: ["/api/land/grazing-days", season],
+    queryFn: () => landApi<{ rows: { pastureId: string; daysGrazed: number; perHa: number | null }[] }>(`/api/land/grazing-days?season=${encodeURIComponent(season)}`),
+  });
+  const grazingOf = (id: string) => grazing?.rows.find(r => r.pastureId === id);
+
   const { data: searchResults } = useQuery<Pasture[]>({
     queryKey: ['/api/pastures/search', searchQuery],
     queryFn: async () => {
@@ -117,7 +127,7 @@ export default function PasturesList() {
       name: p.name,
       acres: (p.area ?? 0) * 2.471,
       currentAnimals: p.currentStock ?? 0,
-      grazingDays: p.grazingDays ?? 0,
+      grazingDays: grazingOf(p.id)?.daysGrazed ?? 0,
       restPeriodDays: p.restPeriodDays ?? 0,
       soilQuality: p.soilQuality ?? 0,
       grassCoverKg: p.grassCoverKg ?? 0,
@@ -139,7 +149,8 @@ export default function PasturesList() {
       currentStock: p.currentStock ?? 0,
       status: p.status ?? "",
       lastGrazed: p.lastGrazed ?? "",
-      grazingDays: p.grazingDays ?? "",
+      grazingDaysThisSeason: grazingOf(p.id)?.daysGrazed ?? "",
+      animalGrazingDaysPerHa: grazingOf(p.id)?.perHa ?? "",
       restPeriodDays: p.restPeriodDays ?? "",
       soilQuality: p.soilQuality ?? "",
       grassCoverKg: p.grassCoverKg ?? "",
@@ -264,7 +275,7 @@ export default function PasturesList() {
                   )}
                   
                   {/* Health Metrics */}
-                  {(pasture.soilQuality != null || pasture.grassCoverKg != null || pasture.grazingDays != null || pasture.restPeriodDays != null) && (
+                  {(pasture.soilQuality != null || pasture.grassCoverKg != null || grazingOf(pasture.id) != null || pasture.restPeriodDays != null) && (
                     <div className="pt-2 mt-2 border-t space-y-1">
                       {pasture.soilQuality != null && (
                         <div className="flex items-center justify-between">
@@ -282,11 +293,11 @@ export default function PasturesList() {
                           </Badge>
                         </div>
                       )}
-                      {pasture.grazingDays != null && (
+                      {grazingOf(pasture.id) != null && (
                         <div className="flex items-center justify-between">
-                          <span className="text-muted-foreground">Grazing Days:</span>
+                          <Link href="/app/land" className="text-muted-foreground underline-offset-2 hover:underline">Grazing days {season}:</Link>
                           <Badge variant="secondary" data-testid={`badge-grazing-${pasture.id}`}>
-                            {pasture.grazingDays}
+                            {grazingOf(pasture.id)!.daysGrazed}
                           </Badge>
                         </div>
                       )}
@@ -595,26 +606,12 @@ function PastureDialog({
               </CollapsibleTrigger>
               <CollapsibleContent className="pt-4 space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <FormField
-                    control={form.control}
-                    name="grazingDays"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Grazing Days</FormLabel>
-                        <FormControl>
-                          <Input
-                            {...field}
-                            type="number"
-                            value={field.value ?? ''}
-                            onChange={(e) => field.onChange(e.target.value ? parseInt(e.target.value) : undefined)}
-                            placeholder="Days grazed this rotation"
-                            data-testid="input-grazing-days"
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                  <div className="space-y-1 text-sm">
+                    <div className="font-medium">Grazing days</div>
+                    <p className="text-muted-foreground">
+                      Worked out from mob moves: see <Link href="/app/land" className="underline underline-offset-2">Growth, crops &amp; feed budget</Link>.
+                    </p>
+                  </div>
                   <FormField
                     control={form.control}
                     name="restPeriodDays"

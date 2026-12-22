@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { pulseGet, pulsePost, pulsePut } from '@/lib/pulseApi';
 import { toast } from 'sonner';
+import { PrequalPanel, RequirementsCard } from '@/components/contractors/ContractorPrequal';
 
 interface Contractor {
   id: string;
@@ -131,6 +132,7 @@ export default function ContractorManagementPage() {
     const styles: Record<string, string> = {
       approved: 'bg-green-100 text-green-800',
       pending: 'bg-yellow-100 text-yellow-800',
+      submitted: 'bg-blue-100 text-blue-800',
       rejected: 'bg-red-100 text-red-800',
       expired: 'bg-gray-100 text-gray-800',
     };
@@ -221,6 +223,8 @@ export default function ContractorManagementPage() {
         </Card>
       </div>
 
+      <RequirementsCard serviceTypes={SERVICE_TYPES} />
+
       {/* Filters */}
       <div className="flex gap-4 items-center">
         <div className="relative flex-1 max-w-md">
@@ -251,6 +255,7 @@ export default function ContractorManagementPage() {
             <SelectItem value="all">All Status</SelectItem>
             <SelectItem value="approved">Approved</SelectItem>
             <SelectItem value="pending">Pending</SelectItem>
+            <SelectItem value="submitted">Waiting for approval</SelectItem>
             <SelectItem value="rejected">Rejected</SelectItem>
             <SelectItem value="expired">Expired</SelectItem>
           </SelectContent>
@@ -334,7 +339,7 @@ export default function ContractorManagementPage() {
             <Tabs defaultValue="details">
               <TabsList>
                 <TabsTrigger value="details">Details</TabsTrigger>
-                <TabsTrigger value="documents">Documents</TabsTrigger>
+                <TabsTrigger value="documents">Pre-qualification</TabsTrigger>
                 <TabsTrigger value="work">Work History</TabsTrigger>
               </TabsList>
 
@@ -418,51 +423,10 @@ export default function ContractorManagementPage() {
                   </div>
                 </div>
 
-                {selectedContractor.preQualificationStatus === 'pending' && (
-                  <div className="flex gap-2 pt-4 border-t">
-                    <Button className="bg-green-600 hover:bg-green-700" onClick={() => {
-                      toast.success('Contractor approved');
-                      setSelectedContractor(null);
-                    }}>
-                      <CheckCircle className="h-4 w-4 mr-2" />
-                      Approve
-                    </Button>
-                    <Button variant="destructive" onClick={() => {
-                      toast.error('Contractor rejected');
-                      setSelectedContractor(null);
-                    }}>
-                      <XCircle className="h-4 w-4 mr-2" />
-                      Reject
-                    </Button>
-                  </div>
-                )}
               </TabsContent>
 
               <TabsContent value="documents" className="mt-4">
-                <div className="space-y-4">
-                  <div className="flex justify-between items-center">
-                    <h3 className="font-semibold">Required Documents</h3>
-                    <Button size="sm">
-                      <Upload className="h-4 w-4 mr-2" />
-                      Upload Document
-                    </Button>
-                  </div>
-                  
-                  <div className="space-y-2">
-                    {['Insurance Certificate', 'Health & Safety Plan', 'Business License'].map((doc, i) => (
-                      <div key={i} className="flex items-center justify-between p-3 border rounded-lg">
-                        <div className="flex items-center gap-3">
-                          <FileText className="h-5 w-5 text-gray-400" />
-                          <div>
-                            <p className="font-medium">{doc}</p>
-                            <p className="text-xs text-gray-500">Not uploaded</p>
-                          </div>
-                        </div>
-                        <Badge variant="outline">Required</Badge>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <PrequalPanel contractorId={selectedContractor.id} />
               </TabsContent>
 
               <TabsContent value="work" className="mt-4">
@@ -487,86 +451,121 @@ export default function ContractorManagementPage() {
       </Dialog>
 
       {/* Add Contractor Dialog */}
-      <Dialog open={isAddContractorOpen} onOpenChange={setIsAddContractorOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Add Contractor</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
+      <AddContractorDialog open={isAddContractorOpen} onOpenChange={setIsAddContractorOpen}
+        onAdded={() => queryClient.invalidateQueries({ queryKey: ['contractors'] })} />
+    </div>
+  );
+}
+
+const EMPTY_CONTRACTOR = {
+  companyName: '', contactName: '', serviceType: '', email: '', phone: '', address: '', taxNumber: '',
+  insuranceProvider: '', insurancePolicyNumber: '', insuranceExpiryDate: '', notes: '',
+};
+
+function AddContractorDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpenChange: (o: boolean) => void; onAdded: () => void }) {
+  const [form, setForm] = useState(EMPTY_CONTRACTOR);
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof EMPTY_CONTRACTOR) => (e: { target: { value: string } }) => setForm(f => ({ ...f, [k]: e.target.value }));
+
+  async function save() {
+    if (!form.companyName.trim()) return toast.error('Give the company name');
+    setBusy(true);
+    try {
+      // Empty fields are left out rather than saved as blanks
+      const body = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
+      const res = await fetch('/api/contractors', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error ?? 'The contractor was not saved');
+      toast.success('Contractor added');
+      setForm(EMPTY_CONTRACTOR);
+      onAdded();
+      onOpenChange(false);
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Add Contractor</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div>
+            <Label htmlFor="ac-company">Company Name *</Label>
+            <Input id="ac-company" placeholder="Company name" value={form.companyName} onChange={set('companyName')} />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
             <div>
-              <Label>Company Name *</Label>
-              <Input placeholder="Company name" />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label>Contact Name</Label>
-                <Input placeholder="Contact person" />
-              </div>
-              <div>
-                <Label>Service Type</Label>
-                <Select>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select service" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SERVICE_TYPES.map(type => (
-                      <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label>Email</Label>
-                <Input type="email" placeholder="email@company.com" />
-              </div>
-              <div>
-                <Label>Phone</Label>
-                <Input placeholder="027 123 4567" />
-              </div>
-            </div>
-            <div>
-              <Label>Address</Label>
-              <Textarea placeholder="Full address" />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label>Tax Number (IRD/GST)</Label>
-                <Input placeholder="123-456-789" />
-              </div>
-            </div>
-            <div className="border-t pt-4">
-              <h4 className="font-medium mb-3">Insurance Details</h4>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label>Insurance Provider</Label>
-                  <Input placeholder="Provider name" />
-                </div>
-                <div>
-                  <Label>Policy Number</Label>
-                  <Input placeholder="Policy number" />
-                </div>
-                <div>
-                  <Label>Expiry Date</Label>
-                  <Input type="date" />
-                </div>
-              </div>
+              <Label htmlFor="ac-contact">Contact Name</Label>
+              <Input id="ac-contact" placeholder="Contact person" value={form.contactName} onChange={set('contactName')} />
             </div>
             <div>
-              <Label>Notes</Label>
-              <Textarea placeholder="Additional notes..." />
+              <Label>Service Type</Label>
+              <Select value={form.serviceType} onValueChange={v => setForm(f => ({ ...f, serviceType: v }))}>
+                <SelectTrigger aria-label="Service type">
+                  <SelectValue placeholder="Select service" />
+                </SelectTrigger>
+                <SelectContent>
+                  {SERVICE_TYPES.map(type => (
+                    <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsAddContractorOpen(false)}>Cancel</Button>
-            <Button className="bg-pulse-forest" onClick={() => {
-              toast.success('Contractor added');
-              setIsAddContractorOpen(false);
-            }}>Add Contractor</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="ac-email">Email</Label>
+              <Input id="ac-email" type="email" placeholder="email@company.com" value={form.email} onChange={set('email')} />
+            </div>
+            <div>
+              <Label htmlFor="ac-phone">Phone</Label>
+              <Input id="ac-phone" placeholder="027 123 4567" value={form.phone} onChange={set('phone')} />
+            </div>
+          </div>
+          <div>
+            <Label htmlFor="ac-address">Address</Label>
+            <Textarea id="ac-address" placeholder="Full address" value={form.address} onChange={set('address')} />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="ac-tax">Tax Number (IRD/GST)</Label>
+              <Input id="ac-tax" placeholder="123-456-789" value={form.taxNumber} onChange={set('taxNumber')} />
+            </div>
+          </div>
+          <div className="border-t pt-4">
+            <h4 className="font-medium mb-3">Insurance Details</h4>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label htmlFor="ac-ins">Insurance Provider</Label>
+                <Input id="ac-ins" placeholder="Provider name" value={form.insuranceProvider} onChange={set('insuranceProvider')} />
+              </div>
+              <div>
+                <Label htmlFor="ac-policy">Policy Number</Label>
+                <Input id="ac-policy" placeholder="Policy number" value={form.insurancePolicyNumber} onChange={set('insurancePolicyNumber')} />
+              </div>
+              <div>
+                <Label htmlFor="ac-ins-exp">Expiry Date</Label>
+                <Input id="ac-ins-exp" type="date" value={form.insuranceExpiryDate} onChange={set('insuranceExpiryDate')} />
+              </div>
+            </div>
+          </div>
+          <div>
+            <Label htmlFor="ac-notes">Notes</Label>
+            <Textarea id="ac-notes" placeholder="Additional notes..." value={form.notes} onChange={set('notes')} />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button className="bg-pulse-forest" disabled={busy} onClick={save}>Add Contractor</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

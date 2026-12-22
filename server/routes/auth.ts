@@ -316,6 +316,7 @@ router.get('/invite/:token', optionalAuth as any, async (req, res) => {
     const { invite, farmName, inviterName, account } = await lookupInvite(tokenParam.parse(req.params.token));
     res.json({
       farmName, inviterName, email: invite.email, role: invite.role, expiresAt: invite.expiresAt,
+      guestKind: invite.guestKind ?? null, accessEndsOn: invite.accessEndsOn ?? null,
       hasAccount: !!account,
       signedInAsInvitee: !!account && signedIn?.userId === account.id,
     });

@@ -1,0 +1,29 @@
+{
+  "extends": "national",
+  "key": "southland",
+  "region": "Southland",
+  "council": "Environment Southland",
+  "councilUrl": "https://www.es.govt.nz/community/farming/southland-farm-plans",
+  "title": "Southland Farm Plan (freshwater farm plan)",
+  "checkedOn": "2026-12-16",
+  "status": "Freshwater farm plans are still required in Southland. Southland farmers have until 27 November 2027 to submit their farm plan for certification (Environment Southland; Freshwater Farm Plans Regulations 2023, reg 17(2), inserted 26 May 2026).",
+  "councilPageRead": true,
+  "notes": [
+    "Environment Southland publishes a Southland Farm Plan Guide, a requirements checklist, an example plan, an inventory of possible actions, catchment context and nutrient loss risk assessment tools on its Southland Farm Plans page.",
+    "Most Southland dairy farms already have an industry farm environment plan that can form the basis of the freshwater farm plan."
+  ],
+  "sources": [
+    {
+      "title": "Southland Farm Plan",
+      "publisher": "Environment Southland",
+      "url": "https://www.es.govt.nz/community/farming/southland-farm-plans",
+      "version": "Read on 16 December 2026"
+    },
+    {
+      "title": "Resource Management (Freshwater Farm Plans) Regulations 2023, reg 17(2)",
+      "publisher": "New Zealand Parliamentary Counsel Office (legislation.govt.nz)",
+      "url": "https://www.legislation.govt.nz/secondary-legislation/pco-drafted/2023/113/en/latest/",
+      "version": "Version as at 26 May 2026"
+    }
+  ]
+}

@@ -22,6 +22,8 @@ import {
   Clock,
   Wrench,
   MapPin,
+  GraduationCap,
+  ClipboardList,
 } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 
@@ -53,8 +55,27 @@ interface SafetyReport {
     identifiedAt: string;
     location: string;
   }>;
+  training?: {
+    asOf: string;
+    people: number;
+    competencies: Array<{
+      id: string; name: string; current: number; expiring: number; expired: number; none: number;
+      people: Array<{ userId: string; name: string; state: 'current' | 'expiring' | 'expired' | 'none'; expiresOn: string | null }>;
+    }>;
+    expiring: Array<{ id: string; personName: string; course: string; competencyName: string | null; expiresOn: string | null; state: string }>;
+  };
+  meetings?: Array<{
+    id: string; heldOn: string; topics: string; attendees: string[]; hazards: string[];
+    actions: Array<{ id: string; title: string; status: string; dueDate: string | null }>;
+  }>;
   generatedAt: string;
 }
+
+const STATE_LABEL: Record<string, string> = { current: 'Current', expiring: 'Expiring soon', expired: 'Expired', none: 'None' };
+const STATE_CLASS: Record<string, string> = {
+  current: 'bg-green-100 text-green-800', expiring: 'bg-amber-100 text-amber-800', expired: 'bg-red-100 text-red-800', none: 'bg-gray-100 text-gray-600',
+};
+const JOB_STATUS: Record<string, string> = { open: 'To do', in_progress: 'Under way', completed: 'Done', cancelled: 'Cancelled', blocked: 'Blocked' };
 
 // Manager roles
 const MANAGER_ROLES = ['owner', 'manager', 'admin'];
@@ -356,6 +377,100 @@ export default function SafetyReportPage() {
               </div>
             </CardContent>
           </Card>
+
+          {/* Training coverage (build guide S1) */}
+          {report.training && (
+            <Card className="mb-6">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2"><GraduationCap className="h-5 w-5" />Training coverage</CardTitle>
+                <CardDescription>
+                  Who on the farm holds each competency on {formatDate(report.training.asOf)} ({report.training.people} owners, managers and workers)
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {report.training.competencies.length === 0 ? (
+                  <p className="text-sm text-gray-500">The farm has no competency list yet (Health &amp; safety, Training).</p>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Competency</TableHead><TableHead>Current</TableHead><TableHead>Expiring</TableHead>
+                        <TableHead>Expired</TableHead><TableHead>None</TableHead><TableHead>Without a current one</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {report.training.competencies.map(c => (
+                        <TableRow key={c.id}>
+                          <TableCell className="font-medium">{c.name}</TableCell>
+                          <TableCell>{c.current}</TableCell>
+                          <TableCell>{c.expiring}</TableCell>
+                          <TableCell>{c.expired}</TableCell>
+                          <TableCell>{c.none}</TableCell>
+                          <TableCell className="text-sm text-gray-600">
+                            {c.people.filter(p => p.state === 'expired' || p.state === 'none').map(p => p.name).join(', ') || '—'}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+                {report.training.expiring.length > 0 && (
+                  <div>
+                    <p className="text-sm font-medium mb-1">Expired or expiring soon</p>
+                    <ul className="text-sm space-y-1">
+                      {report.training.expiring.map(t => (
+                        <li key={t.id} className="flex flex-wrap gap-2 items-center">
+                          <span>{t.personName}: {t.course}{t.competencyName ? ` (${t.competencyName})` : ''}</span>
+                          <Badge className={STATE_CLASS[t.state]}>{STATE_LABEL[t.state]}</Badge>
+                          {t.expiresOn && <span className="text-gray-500">{formatDate(t.expiresOn)}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Meeting log, last 12 months (build guide S1) */}
+          {report.meetings && (
+            <Card className="mb-6">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2"><ClipboardList className="h-5 w-5" />Safety meetings</CardTitle>
+                <CardDescription>The last 12 months: who came, what was discussed, and the actions</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {report.meetings.length === 0 ? (
+                  <p className="text-sm text-gray-500">No meetings recorded in the last 12 months.</p>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Date</TableHead><TableHead>Attendees</TableHead><TableHead>Topics and hazards</TableHead><TableHead>Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {report.meetings.map(m => (
+                        <TableRow key={m.id} className="align-top">
+                          <TableCell className="whitespace-nowrap">{formatDate(m.heldOn)}</TableCell>
+                          <TableCell className="text-sm">{m.attendees.join(', ') || '—'}</TableCell>
+                          <TableCell className="text-sm">
+                            <p className="whitespace-pre-wrap">{m.topics}</p>
+                            {m.hazards.length > 0 && <p className="text-gray-500 mt-1">Hazards: {m.hazards.join(', ')}</p>}
+                          </TableCell>
+                          <TableCell className="text-sm">
+                            {m.actions.length === 0 ? '—' : m.actions.map(a => (
+                              <p key={a.id}>{a.title} <span className="text-gray-500">({JOB_STATUS[a.status] ?? a.status})</span></p>
+                            ))}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </CardContent>
+            </Card>
+          )}
 
           {/* Recent Hazards Table */}
           <Card>

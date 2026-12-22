@@ -63,10 +63,17 @@ export function productKg(record: FarmRecord, hectares: number | undefined): num
 
 export async function seasonSummary(farmId: string, season: string) {
   const { from, to } = seasonRange(season);
+  return { season, ...(await rangeSummary(farmId, from, to)) };
+}
+
+/**
+ * The same totals for any period (the audit pack's 12 months, a nitrogen year to 30 June)
+ */
+export async function rangeSummary(farmId: string, from: Date, to: Date) {
 
   const [farm] = await db.select({ settings: farms.settings }).from(farms).where(eq(farms.id, farmId));
   const paddocks = await db
-    .select({ id: pastures.id, area: pastures.area })
+    .select({ id: pastures.id, name: pastures.name, area: pastures.area })
     .from(pastures)
     .where(and(eq(pastures.farmId, farmId), isNull(pastures.deletedAt)));
   const paddockHa = new Map(paddocks.map(p => [p.id, Number(p.area ?? 0)]));
@@ -87,6 +94,8 @@ export async function seasonSummary(farmId: string, season: string) {
     .orderBy(asc(farmRecords.occurredAt));
 
   const nutrients = { syntheticN: 0, effluentN: 0, p: 0, k: 0, s: 0 };
+  const paddockN = new Map<string, number>();
+  let nUnattributed = 0;
   const incomplete: { id: string; title: string; reason: string }[] = [];
   const feedFed = { boughtT: 0, homeGrownT: 0 };
   let boughtInT = 0;
@@ -152,6 +161,15 @@ export async function seasonSummary(farmId: string, season: string) {
         }
         const n = kg * nPct / 100;
         nutrients.syntheticN += n;
+        // Per hectare on each paddock it went on (NES-F reg 32: the cap applies to each hectare too)
+        if (nPct > 0) {
+          const rate = num(d.rate) ?? (ha ? kg / ha : undefined);
+          if (rate !== undefined && r.pastureIds.length) {
+            for (const id of r.pastureIds) paddockN.set(id, (paddockN.get(id) ?? 0) + rate * nPct / 100);
+          } else {
+            nUnattributed++;
+          }
+        }
         nutrients.p += kg * pct('pPercent') / 100;
         nutrients.k += kg * pct('kPercent') / 100;
         nutrients.s += kg * pct('sPercent') / 100;
@@ -193,7 +211,6 @@ export async function seasonSummary(farmId: string, season: string) {
   const round = (v: number, dp = 1) => Math.round(v * 10 ** dp) / 10 ** dp;
 
   return {
-    season,
     from: from.toISOString(),
     to: to.toISOString(),
     effectiveAreaHa: effectiveAreaHa ?? null,
@@ -204,6 +221,14 @@ export async function seasonSummary(farmId: string, season: string) {
       syntheticKgPerHa: perHa(nutrients.syntheticN),
       effluentKg: round(nutrients.effluentN),
       totalKgPerHa: perHa(nutrients.syntheticN + nutrients.effluentN),
+      // Synthetic N per hectare on each paddock, highest first; records drawn as an area with no paddock can't be split
+      byPaddock: Array.from(paddockN, ([id, kg]) => ({
+        pastureId: id,
+        name: paddocks.find(p => p.id === id)?.name ?? 'Paddock no longer on the map',
+        areaHa: paddockHa.get(id) || null,
+        kgPerHa: round(kg),
+      })).sort((a, b) => b.kgPerHa - a.kgPerHa),
+      notByPaddock: nUnattributed,
     },
     phosphorusKgPerHa: perHa(nutrients.p),
     potassiumKgPerHa: perHa(nutrients.k),

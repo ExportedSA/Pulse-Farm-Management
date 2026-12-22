@@ -9,8 +9,89 @@ import {
   users,
 } from '@shared/schema';
 import { eq, and, desc, like, or, gte, lte, sql } from 'drizzle-orm';
+import { getFarmId } from '../middleware/auth';
+import { getFarmRole } from '../domain/farms';
+import { MapError } from '../domain/farm-map';
+import {
+  DOCUMENT_TYPES, approve, archiveRequirement, eligibility, listRequirements, saveRequirement, sendFormLink,
+} from '../domain/contractor-prequal';
 
 const router = Router();
+
+// The form link's hash never leaves the server
+const publicRow = <T extends Record<string, any>>({ prequalTokenHash: _h, ...rest }: T) => rest;
+
+async function managersOnly(req: any, res: any): Promise<boolean> {
+  const role = await getFarmRole(getUserId(req)!, getFarmId(req)!).catch(() => undefined);
+  if (role === 'owner' || role === 'manager') return true;
+  res.status(403).json({ error: 'Only owners and managers can do this' });
+  return false;
+}
+
+function fail(res: any, error: unknown, message: string) {
+  if (error instanceof MapError) return res.status(error.status).json({ error: error.message });
+  if (error instanceof z.ZodError) return res.status(400).json({ error: error.errors.map(e => e.message).join('; ') });
+  console.error(`${message}:`, error);
+  res.status(500).json({ error: message });
+}
+
+// ===== PRE-QUALIFICATION REQUIREMENTS (P1) =====
+
+const requirementInput = z.object({
+  serviceType: z.string().max(100).nullish(),
+  kind: z.enum(['document', 'question']),
+  label: z.string().trim().min(1, 'Give the requirement a name').max(200),
+  documentType: z.string().max(100).nullish(),
+  hasExpiry: z.boolean().optional(),
+  required: z.boolean().optional(),
+  sort: z.number().int().optional(),
+});
+
+// GET /api/contractors/meta/requirements[?serviceType=] - what the farm asks contractors for
+router.get('/meta/requirements', async (req, res) => {
+  try {
+    const st = req.query.serviceType;
+    res.json({ requirements: await listRequirements(getFarmId(req)!, typeof st === 'string' ? st : undefined), documentTypes: DOCUMENT_TYPES });
+  } catch (error) { fail(res, error, 'Failed to fetch requirements'); }
+});
+
+router.post('/meta/requirements', async (req, res) => {
+  try {
+    if (!(await managersOnly(req, res))) return;
+    res.status(201).json(await saveRequirement(getFarmId(req)!, requirementInput.parse(req.body)));
+  } catch (error) { fail(res, error, 'Failed to save requirement'); }
+});
+
+router.put('/meta/requirements/:reqId', async (req, res) => {
+  try {
+    if (!(await managersOnly(req, res))) return;
+    res.json(await saveRequirement(getFarmId(req)!, { ...requirementInput.parse(req.body), id: req.params.reqId }));
+  } catch (error) { fail(res, error, 'Failed to save requirement'); }
+});
+
+router.delete('/meta/requirements/:reqId', async (req, res) => {
+  try {
+    if (!(await managersOnly(req, res))) return;
+    await archiveRequirement(getFarmId(req)!, req.params.reqId);
+    res.json({ ok: true });
+  } catch (error) { fail(res, error, 'Failed to remove requirement'); }
+});
+
+// POST /api/contractors/:id/form-link - email the contractor their pre-qualification form
+router.post('/:id/form-link', async (req, res) => {
+  try {
+    if (!(await managersOnly(req, res))) return;
+    const [me] = await db.select({ name: users.name }).from(users).where(eq(users.id, getUserId(req)!));
+    res.json(await sendFormLink(getFarmId(req)!, req.params.id, me?.name ?? undefined));
+  } catch (error) { fail(res, error, 'Failed to send the form'); }
+});
+
+// GET /api/contractors/:id/eligibility - can they be given jobs and check in, and why not
+router.get('/:id/eligibility', async (req, res) => {
+  try {
+    res.json(await eligibility(getFarmId(req)!, req.params.id));
+  } catch (error) { fail(res, error, 'Failed to check the contractor'); }
+});
 
 // ===== CONTRACTORS =====
 
@@ -50,7 +131,7 @@ router.get('/', async (req, res) => {
       );
     }
 
-    res.json(filtered);
+    res.json(filtered.map(publicRow));
   } catch (error) {
     console.error('Error fetching contractors:', error);
     res.status(500).json({ error: 'Failed to fetch contractors' });
@@ -87,7 +168,7 @@ router.get('/:id', async (req, res) => {
       .limit(10);
 
     res.json({
-      ...result[0],
+      ...publicRow(result[0]),
       documents: docs,
       recentWork: workRecords,
     });
@@ -100,14 +181,14 @@ router.get('/:id', async (req, res) => {
 // POST /api/contractors - Create contractor
 router.post('/', async (req, res) => {
   try {
-    const data = req.body;
+    const { prequalTokenHash: _h, prequalLinkExpiresAt: _e, prequalLinkSentAt: _s, prequalSubmittedAt: _u, ...data } = req.body ?? {};
     
     const [newContractor] = await db
       .insert(contractors)
       .values(data)
       .returning();
 
-    res.status(201).json(newContractor);
+    res.status(201).json(publicRow(newContractor));
   } catch (error) {
     console.error('Error creating contractor:', error);
     res.status(500).json({ error: 'Failed to create contractor' });
@@ -118,7 +199,7 @@ router.post('/', async (req, res) => {
 router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const data = req.body;
+    const { prequalTokenHash: _h, prequalLinkExpiresAt: _e, prequalLinkSentAt: _s, prequalSubmittedAt: _u, ...data } = req.body ?? {};
 
     const [updated] = await db
       .update(contractors)
@@ -130,7 +211,7 @@ router.put('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Contractor not found' });
     }
 
-    res.json(updated);
+    res.json(publicRow(updated));
   } catch (error) {
     console.error('Error updating contractor:', error);
     res.status(500).json({ error: 'Failed to update contractor' });
@@ -156,28 +237,13 @@ router.delete('/:id', async (req, res) => {
 
 // ===== PRE-QUALIFICATION =====
 
-// PUT /api/contractors/:id/approve - Approve contractor
+// PUT /api/contractors/:id/approve - Approve contractor: only with everything the farm asks for, current
 router.put('/:id/approve', async (req, res) => {
   try {
-    const { id } = req.params;
-    const expiryDate = new Date();
-    expiryDate.setFullYear(expiryDate.getFullYear() + 1); // 1 year validity
-
-    const [updated] = await db
-      .update(contractors)
-      .set({
-        preQualificationStatus: 'approved',
-        preQualificationDate: new Date().toISOString().split('T')[0],
-        preQualificationExpiryDate: expiryDate.toISOString().split('T')[0],
-        updatedAt: new Date(),
-      })
-      .where(eq(contractors.id, id))
-      .returning();
-
-    res.json(updated);
+    if (!(await managersOnly(req, res))) return;
+    res.json(publicRow(await approve(getFarmId(req)!, req.params.id) as any));
   } catch (error) {
-    console.error('Error approving contractor:', error);
-    res.status(500).json({ error: 'Failed to approve contractor' });
+    fail(res, error, 'Failed to approve contractor');
   }
 });
 
@@ -195,7 +261,7 @@ router.put('/:id/reject', async (req, res) => {
       .where(eq(contractors.id, id))
       .returning();
 
-    res.json(updated);
+    res.json(publicRow(updated));
   } catch (error) {
     console.error('Error rejecting contractor:', error);
     res.status(500).json({ error: 'Failed to reject contractor' });
