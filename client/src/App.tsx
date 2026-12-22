@@ -121,6 +121,14 @@ import ActivityLogPage from "@/pages/activity-log-page";
 // Outside people (vet, accountant, auditor, consultant, family): the owner's page and their own (P2)
 import OutsideAccessPage from "@/pages/outside-access-page";
 import MyAccessPage from "@/pages/my-access-page";
+// Keep and cull ranking (X4)
+import CowRankingPage from "@/pages/cow-ranking-page";
+// Weekly farm report (X5)
+import WeeklyReportPage from "@/pages/weekly-report-page";
+// Satellite pasture layer (X2)
+import SatellitePasturePage from "@/pages/satellite-pasture-page";
+// Pulse's assistant (X3)
+import AssistantPage from "@/pages/assistant-page";
 import { GuestRedirect, useGuestAccess } from "@/lib/guest-access";
 import { BillingBanner } from "@/components/billing-banner";
 
@@ -259,6 +267,10 @@ function Router() {
         <Route path="/app/activity" component={ActivityLogPage} />
         <Route path="/app/outside-access" component={OutsideAccessPage} />
         <Route path="/app/my-access" component={MyAccessPage} />
+        <Route path="/app/cow-ranking" component={CowRankingPage} />
+        <Route path="/app/weekly-report" component={WeeklyReportPage} />
+        <Route path="/app/satellite-pasture" component={SatellitePasturePage} />
+        <Route path="/app/assistant" component={AssistantPage} />
         <Route component={NotFound} />
       </Switch>
       </ScreenErrorBoundary>

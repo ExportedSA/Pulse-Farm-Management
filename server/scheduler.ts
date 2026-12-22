@@ -5,6 +5,8 @@ import { runNaitReminders } from './domain/nait';
 import { runSafetyChecks } from './domain/safety-live';
 import { runSignOutReminders } from './domain/check-in';
 import { runContractorExpiryReminders } from './domain/contractor-prequal';
+import { runWeeklyReports } from './domain/weekly-report';
+import { runSatelliteRefresh } from './domain/satellite';
 import { syncCowCounts } from './domain/billing';
 import { systemDb, withFarmDb } from './db';
 import { farms } from '@shared/schema';
@@ -204,6 +206,10 @@ export function initializeScheduler(): void {
     runSignOutReminders().catch(error => logger.error({ error }, 'Sign-out reminders failed'));
     // Contractors' documents about to expire: at most hourly, each reminder once (P1)
     runContractorExpiryReminders().catch(error => logger.error({ error }, 'Contractor expiry reminders failed'));
+    // Monday's weekly farm report, for the week before (X5): at most every 15 minutes, each farm once
+    runWeeklyReports().catch(error => logger.error({ error }, 'Weekly reports failed'));
+    // New satellite images for farms that turned the layer on (X2): at most daily
+    runSatelliteRefresh().catch(error => logger.error({ error }, 'Satellite refresh failed'));
   }, 60 * 1000);
 
   // Billing: send each subscribed farm's cow count to Stripe daily (does nothing without Stripe)

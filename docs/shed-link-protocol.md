@@ -41,6 +41,9 @@ Bails are numbered from 1 (the NORVI board has `B1` and `B2`). Reader locations 
   ],
   "feed": [
     { "eid": "982000123456789", "gramsPerVisit": 1500, "reason": "Mob 3 level" }
+  ],
+  "bailAlerts": [
+    { "eid": "982000123456789", "message": "Cow 432: Milk withholding until 28 Nov 06:00. Keep her milk out of the vat." }
   ]
 }
 ```
@@ -49,6 +52,9 @@ Bails are numbered from 1 (the NORVI board has `B1` and `B2`). Reader locations 
   to Stride's own rules (weight) and its default lane.
 - `feed`: grams to feed per bail visit. An animal's own level beats a group's; among group levels, the highest
   priority wins. Cows not listed get no in-shed feed from Pulse.
+- `bailAlerts`: every cow whose milk mustn't go in the vat, whether or not a draft rule uses withholding. When one is
+  read at a bail, Stride shows the message at that bail straight away (it works offline from the last snapshot).
+  It's an alert, not a guarantee: a cow with no tag, or whose tag isn't read, raises none.
 - Stride keeps the last snapshot on disk and drafts and feeds from it while offline. A snapshot replaces the previous
   one whole.
 
@@ -60,6 +66,15 @@ Bails are numbered from 1 (the NORVI board has `B1` and `B2`). Reader locations 
 ```
 Stride carries out a command only when its "Allow Pulse to control the shed" setting is on, and never moves the gate
 while a cow is in the race. It always answers with `command_result`.
+
+### `bail_alert` (after `events_ack`, for each bail read of a withheld cow in the batch)
+```json
+{ "type": "bail_alert", "id": "5b0e…", "eid": "982000123456789", "cowNumber": "432", "bail": 3,
+  "at": "2026-11-26T05:42:10.512Z", "message": "Cow 432 at bail 3 is on milk withholding (until 28 Nov 06:00). Keep her milk out of the vat." }
+```
+Pulse checks every bail read against the treatment records as they stood at the time of the read, so a cow treated
+after Stride's last snapshot still raises it. Pulse keeps each one (once per read) for the Shed page. Bail reads
+are EID events whose `reader` starts with `bail`; Pulse also uses them to record which cows were milked.
 
 ### `events_ack`
 ```json
@@ -120,6 +135,12 @@ A draft rule has a name, a lane, a priority (higher first), on/off, and one cond
 | `in_group` | she's in the group or mob `groupId` |
 | `heat` | a heat was recorded for her within the last `withinHours` |
 | `cow_numbers` | her cow number is in `cowNumbers` |
+| `mating` | an AI or mating was recorded for her within the last `withinHours` |
+| `vet_check` | she's on a scheduled vet visit within the next `withinHours` |
+| `dry_off` | her current lactation record's dry-off date is within the next `withinHours` |
+| `lameness` | she was treated for a lameness condition (MINDA Lameness category) within the last `withinHours`, or is still on that treatment |
+
+Records kept by date count whole farm days.
 
 A feed level gives grams per bail visit to one animal or one group, with a priority and optional from and to dates.
 Pulse supplies no feed amounts of its own: every gram comes from a level the farm entered.

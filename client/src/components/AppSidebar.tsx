@@ -47,6 +47,7 @@ const menuItems = [
       { title: "Groups", url: "/app/groups" },
       { title: "In and out", url: "/app/animals-in-out" },
       { title: "Weights", url: "/app/weight-growth" },
+      { title: "Keep and cull", url: "/app/cow-ranking" },
       { title: "Stock Reconciliation", url: "/app/stock-reconciliation" },
       { title: "Import CSV", url: "/app/import" },
     ],
@@ -100,6 +101,7 @@ const menuItems = [
     subItems: [
       { title: "All Pastures", url: "/app/pastures" },
       { title: "Pasture Walk", url: "/app/pasture-walk" },
+      { title: "Satellite estimate", url: "/app/satellite-pasture" },
       { title: "Growth, crops & feed budget", url: "/app/land" },
       { title: "Rotation", url: "/app/pasture-rotation" },
     ],
@@ -154,6 +156,8 @@ const menuItems = [
     icon: BarChart3,
     subItems: [
       { title: "Dashboard", url: "/app/dashboard" },
+      { title: "Weekly report", url: "/app/weekly-report" },
+      { title: "Ask Pulse", url: "/app/assistant" },
       { title: "Analytics", url: "/app/analytics" },
       { title: "Herd Reports", url: "/app/herd-reports" },
       { title: "Animal Report", url: "/app/reports/animals" },

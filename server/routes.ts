@@ -74,6 +74,14 @@ import { requestReceipts } from "./middleware/request-receipts";
 import { auditRouter } from "./routes/audit";
 import recordsRouter from "./routes/records";
 import stockReconRouter from "./routes/stock-recon";
+// Performance and cull ranking (build guide X4)
+import cowRankingRouter from "./routes/cow-ranking";
+// The weekly farm report (build guide X5)
+import weeklyReportsRouter from "./routes/weekly-reports";
+// Satellite pasture layer (build guide X2)
+import satelliteRouter from "./routes/satellite";
+// Pulse's assistant: notes to draft records, questions from the records (build guide X3)
+import assistantRouter from "./routes/assistant";
 import paddockMapRouter from "./routes/paddock-map";
 import healthReportsRouter from "./routes/health-reports";
 import farmMapRouter from "./routes/farm-map";
@@ -215,6 +223,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ===== FARM RECORDS, TAGS, ATTACHMENTS & SEARCH =====
   app.use("/api/records", requireAuth, recordsRouter);
   app.use("/api/stock-recon", requireAuth, stockReconRouter);
+  app.use("/api/cow-ranking", requireAuth, cowRankingRouter);
+  app.use("/api/weekly-reports", requireAuth, weeklyReportsRouter);
+  app.use("/api/satellite", requireAuth, satelliteRouter);
+  app.use("/api/assistant", requireAuth, assistantRouter);
   app.use("/api/paddock-map", requireAuth, paddockMapRouter);
   app.use("/api/health-reports", requireAuth, healthReportsRouter);
   app.use("/api/farm-map", requireAuth, farmMapRouter);
